@@ -1,0 +1,8 @@
+{
+  "status": "ok",
+  "tests": [
+    "ucr_load_split",
+    "window_coverage",
+    "metrics_self_check"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "status": "ok",
+  "model_size": "small",
+  "device": "cpu",
+  "load_s": 1.7094671759998619,
+  "infer_s": 0.1783374740000454,
+  "n_val_windows": 20,
+  "n_test_windows": 3,
+  "metrics_sample": {
+    "auc_pr": NaN,
+    "adj_best_f1": 0.0,
+    "tau": 13.068376006120634
+  }
+}
