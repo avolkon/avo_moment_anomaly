@@ -1,0 +1,23 @@
+# Python / Jupyter
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+.env
+
+# Модели и чекпоинты
+checkpoints/
+*.pt
+*.pth
+*.safetensors
+lightning_logs/
+
+# Полный архив UCR (> 50 МБ) — скачивается data/download_data.py
+data/UCR_TimeSeriesAnomalyDatasets2021.zip
+data/*.zip
+
+# Системное
+.DS_Store
+Thumbs.db
+desktop.ini
