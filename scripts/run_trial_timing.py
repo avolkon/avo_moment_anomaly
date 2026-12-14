@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Пробный замер времени для Colab: ряд 198 + короткий ряд 152."""
+"""Пробный замер времени для Colab и предложение run_config_proposed.json."""
 
 from __future__ import annotations
 
@@ -7,25 +7,29 @@ import json
 import platform
 import sys
 import time
+from pathlib import Path
 
 import pandas as pd
 import torch
 
-from pathlib import Path
-import sys
-
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
+
 from src.config import DEFAULT_CONFIG, PANEL_SHORTEST_ID, RESULTS_DIR, STRIDE_FIT
 from src.moment_model import FTConfig, finetune_head, load_moment_model, reconstruct_part
 from src.pipeline_main import prepare_series_context
 from src.repro import collect_versions, control_randomness
+from src.trial_budget import (
+    format_proposed_for_display,
+    propose_run_config,
+    save_proposed_config,
+)
 from src.windows import WindowDataset
 
 
 def main() -> int:
-    """Снимает тайминги без расчёта итоговых метрик качества."""
+    """Снимает тайминги, экстраполирует бюджет и печатает таблицы в stdout."""
     control_randomness(42)
     cfg = dict(DEFAULT_CONFIG)
     cfg["trial_run"] = True
@@ -113,8 +117,39 @@ def main() -> int:
     df.to_csv(RESULTS_DIR / "trial_timing.csv", index=False)
     with open(RESULTS_DIR / "trial_timing_meta.json", "w", encoding="utf-8") as fh:
         json.dump(meta, fh, indent=2)
-    print(df)
-    print("meta:", json.dumps(meta, indent=2))
+
+    proposed = propose_run_config(df, base_config=cfg)
+    proposed_path = save_proposed_config(proposed)
+
+    # Вывод для ноутбука (без скачивания файлов)
+    print("=" * 72)
+    print("Пробный замер (trial_timing)")
+    print("=" * 72)
+    print(df.to_string(index=False))
+    print()
+    print("Железо и версии (trial_timing_meta)")
+    print(json.dumps(meta, indent=2, ensure_ascii=False))
+    print()
+    print("=" * 72)
+    print(format_proposed_for_display(proposed))
+    print("=" * 72)
+    display_keys = {
+        k: proposed[k]
+        for k in (
+            "PANEL_SERIES",
+            "panel_series_ids",
+            "MAX_EPOCHS_MAIN",
+            "MAX_EPOCHS_PANEL",
+            "MODEL_SIZE",
+            "STAGE_TIMEOUT_S",
+            "RUN_BUDGET_MIN",
+            "reductions_applied",
+            "extrapolation_minutes_raw",
+        )
+        if k in proposed
+    }
+    print(json.dumps(display_keys, indent=2, ensure_ascii=False))
+    print(f"\nСохранено: {proposed_path}")
     return 0
 
 
