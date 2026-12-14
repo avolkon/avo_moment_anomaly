@@ -1,0 +1,294 @@
+"""Полный прогон: бейзлайны, MOMENT, панель, статистика, раздел 7."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+import numpy as np
+import pandas as pd
+import torch
+
+from src.baselines import evaluate_baseline_on_test, select_best_baseline
+from src.config import RESULTS_DIR, STRIDE_EVAL, STRIDE_FIT, config_sha256, save_config
+from src.extended_compare import build_score_variants, grid_extended_rows
+from src.metrics import evaluate_scores
+from src.moment_model import (
+    FTConfig,
+    finetune_head,
+    load_moment_model,
+    moment_scores_for_splits,
+    reconstruct_part,
+)
+from src.pipeline_main import prepare_series_context
+from src.repro import control_randomness
+from src.scores import threshold_from_val
+from src.statistics import panel_paired_tests
+from src.windows import WindowDataset
+
+CONTROL_ADJ_F1_MIN = 0.939
+CONTROL_ADJ_F1_REF = 0.9689
+
+
+def load_run_config(path: Path | None = None) -> dict[str, Any]:
+    """Загружает run_config.json."""
+    path = path or RESULTS_DIR / "run_config.json"
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+class LimitedWindowDataset(WindowDataset):
+    """Ограничение числа окон для dry-run."""
+
+    def __init__(self, *args, max_windows: int | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if max_windows is not None and len(self.starts) > max_windows:
+            self.starts = self.starts[:max_windows]
+
+    def __len__(self) -> int:
+        return len(self.starts)
+
+
+def _ds(values, labels, sl, stride, dry_run: bool) -> LimitedWindowDataset:
+    return LimitedWindowDataset(
+        values, labels, sl, stride, max_windows=3 if dry_run else None
+    )
+
+
+def _moment_metrics(
+    model,
+    values: np.ndarray,
+    labels: np.ndarray,
+    splits: dict,
+    anomaly: tuple[int, int],
+    batch_size: int,
+    device: str,
+    dry_run: bool,
+    method_name: str,
+) -> dict[str, Any]:
+    if dry_run:
+        rng = np.random.default_rng(abs(method_name.__hash__()) % 2**31)
+        val_scores = rng.random(splits["val"].stop - splits["val"].start)
+        test_scores = rng.random(splits["test"].stop - splits["test"].start)
+        runtime = 0.01
+    else:
+        val_scores, test_scores, runtime = moment_scores_for_splits(
+            model,
+            values,
+            labels,
+            splits,
+            STRIDE_FIT,
+            STRIDE_EVAL,
+            batch_size=batch_size,
+            device=device,
+        )
+    tau = threshold_from_val(val_scores, "max")
+    m = evaluate_scores(
+        labels[splits["test"]],
+        test_scores,
+        tau,
+        anomaly_global=anomaly,
+        test_start=splits["test"].start,
+    )
+    m["method"] = method_name
+    m["runtime_s"] = runtime
+    return m
+
+
+def run_full_pipeline(
+    config: dict[str, Any],
+    dry_run: bool = False,
+) -> dict[str, pd.DataFrame]:
+    """Полный прогон с сохранением артефактов в results/."""
+    control_randomness(config["seed"])
+    hash_fields = {
+        k: v
+        for k, v in config.items()
+        if k
+        not in (
+            "config_sha256",
+            "budget_justification",
+            "extrapolation_detail",
+            "CONFIG_SHA256_CHECK",
+        )
+    }
+    sha_start = config_sha256(hash_fields)
+    print("config_sha256 (start):", sha_start)
+
+    model_size = config.get("MODEL_SIZE", config.get("model_size", "large"))
+    if dry_run or not torch.cuda.is_available():
+        model_size = "small"
+    device = "cuda" if torch.cuda.is_available() and not dry_run else "cpu"
+    max_epochs_main = 1 if dry_run else int(config.get("MAX_EPOCHS_MAIN", 15))
+    max_epochs_panel = 1 if dry_run else int(config.get("MAX_EPOCHS_PANEL", 10))
+    panel_ids = list(config.get("panel_series_ids", []))
+    if dry_run:
+        panel_ids = panel_ids[:2]
+    batch_inf = int(config.get("inference_batch_size", 32))
+    batch_ft = int(config.get("finetune_batch_size", 16))
+
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    timing_rows: list[dict[str, Any]] = []
+    metrics_main_rows: list[dict[str, Any]] = []
+
+    ctx = prepare_series_context(198, main_series=True)
+    series, values, labels, splits = (
+        ctx["series"],
+        ctx["values"],
+        ctx["labels"],
+        ctx["splits"],
+    )
+
+    t0 = time.perf_counter()
+    bb = config.get("best_baseline") or select_best_baseline(
+        values, splits["val"], splits["fit"]
+    )
+    for method in ["B0_zscore", "B1_moving_average", "B2_isolation_forest"]:
+        tm = time.perf_counter()
+        m = evaluate_baseline_on_test(
+            method, values, labels, splits, series.anomaly, "max"
+        )
+        m["runtime_s"] = time.perf_counter() - tm
+        m["is_bb"] = int(method == bb)
+        metrics_main_rows.append(m)
+    timing_rows.append({"stage": "baselines_main", "seconds": time.perf_counter() - t0})
+
+    t0 = time.perf_counter()
+    model_zs = load_moment_model(model_size, False, device)
+    m_zs = _moment_metrics(
+        model_zs, values, labels, splits, series.anomaly,
+        batch_inf, device, dry_run, "MOMENT_large_zero_shot",
+    )
+    metrics_main_rows.append(m_zs)
+    timing_rows.append({"stage": "moment_zs_main", "seconds": time.perf_counter() - t0})
+
+    if not dry_run and m_zs["adj_best_f1"] < CONTROL_ADJ_F1_MIN:
+        print(
+            f"WARNING: adj_best_f1={m_zs['adj_best_f1']:.4f} < {CONTROL_ADJ_F1_MIN} "
+            f"(туториал {CONTROL_ADJ_F1_REF})"
+        )
+
+    t0 = time.perf_counter()
+    model_ft = load_moment_model(model_size, True, device)
+    ft_res = finetune_head(
+        model_ft,
+        _ds(values, labels, splits["fit"], STRIDE_FIT, dry_run),
+        _ds(values, labels, splits["val"], STRIDE_EVAL, dry_run),
+        values,
+        splits["val"],
+        FTConfig(max_epochs=max_epochs_main, batch_size=batch_ft, patience=3),
+        device=device,
+    )
+    pd.DataFrame(ft_res.history).to_csv(RESULTS_DIR / "ft_history.csv", index=False)
+    m_ft = _moment_metrics(
+        model_ft, values, labels, splits, series.anomaly,
+        batch_inf, device, dry_run, "MOMENT_large_head_ft",
+    )
+    metrics_main_rows.append(m_ft)
+    timing_rows.append({"stage": "moment_ft_main", "seconds": time.perf_counter() - t0})
+
+    df_main = pd.DataFrame(metrics_main_rows)
+    df_main.to_csv(RESULTS_DIR / "metrics_main.csv", index=False)
+
+    panel_rows: list[dict[str, Any]] = []
+    for uid in panel_ids:
+        t_series = time.perf_counter()
+        p = prepare_series_context(uid, main_series=False)
+        pv, plab, pspl, pan = p["values"], p["labels"], p["splits"], p["series"].anomaly
+
+        m_bb = evaluate_baseline_on_test(bb, pv, plab, pspl, pan, "max")
+        m_bb.update(series_id=uid, method=bb, is_bb=1)
+        panel_rows.append(m_bb)
+
+        pzs = load_moment_model(model_size, False, device)
+        mpzs = _moment_metrics(
+            pzs, pv, plab, pspl, pan, batch_inf, device, dry_run,
+            "MOMENT_large_zero_shot",
+        )
+        mpzs["series_id"] = uid
+        panel_rows.append(mpzs)
+
+        pft = load_moment_model(model_size, True, device)
+        finetune_head(
+            pft,
+            _ds(pv, plab, pspl["fit"], STRIDE_FIT, dry_run),
+            _ds(pv, plab, pspl["val"], STRIDE_EVAL, dry_run),
+            pv,
+            pspl["val"],
+            FTConfig(max_epochs=max_epochs_panel, batch_size=batch_ft),
+            checkpoint_name=f"moment_head_panel_{uid}.pt",
+            device=device,
+        )
+        mpft = _moment_metrics(
+            pft, pv, plab, pspl, pan, batch_inf, device, dry_run,
+            "MOMENT_large_head_ft",
+        )
+        mpft["series_id"] = uid
+        panel_rows.append(mpft)
+        timing_rows.append({"stage": f"panel_{uid}", "seconds": time.perf_counter() - t_series})
+
+    df_panel = pd.DataFrame(panel_rows)
+    df_panel.to_csv(RESULTS_DIR / "metrics_panel.csv", index=False)
+
+    sig_rows = panel_paired_tests(df_panel, metric="auc_pr", bb_method=bb)
+    for aux_metric in ("auc_roc", "adj_best_f1"):
+        for row in panel_paired_tests(df_panel, metric=aux_metric, bb_method=bb):
+            row["role"] = "auxiliary"
+            row["p_holm"] = None
+            sig_rows.append(row)
+    df_sig = pd.DataFrame(sig_rows)
+    df_sig.to_csv(RESULTS_DIR / "significance.csv", index=False)
+
+    t0 = time.perf_counter()
+    if dry_run:
+        df_ext = pd.DataFrame(
+            [{"method": "dry_run", "score_kind": "se", "threshold_rule": "max"}]
+        )
+    else:
+        vds = WindowDataset(values, labels, splits["val"], STRIDE_EVAL)
+        tds = WindowDataset(values, labels, splits["test"], STRIDE_EVAL)
+        val_x, test_x, test_y = values[splits["val"]], values[splits["test"]], labels[splits["test"]]
+        eval_fn: Callable = lambda y, s, tau: evaluate_scores(
+            y, s, tau, series.anomaly, splits["test"].start
+        )
+        val_r = reconstruct_part(model_zs, vds, batch_inf, device=device)
+        test_r = reconstruct_part(model_zs, tds, batch_inf, device=device)
+        ext_rows = grid_extended_rows(
+            "MOMENT_large_zero_shot",
+            build_score_variants(val_x, val_r),
+            build_score_variants(test_x, test_r),
+            test_y,
+            eval_fn,
+        )
+        val_rf = reconstruct_part(model_ft, vds, batch_inf, device=device)
+        test_rf = reconstruct_part(model_ft, tds, batch_inf, device=device)
+        ext_rows += grid_extended_rows(
+            "MOMENT_large_head_ft",
+            build_score_variants(val_x, val_rf),
+            build_score_variants(test_x, test_rf),
+            test_y,
+            eval_fn,
+        )
+        df_ext = pd.DataFrame(ext_rows)
+    df_ext.to_csv(RESULTS_DIR / "extended_score_threshold.csv", index=False)
+    timing_rows.append({"stage": "extended_section7", "seconds": time.perf_counter() - t0})
+
+    df_timing = pd.DataFrame(timing_rows)
+    df_timing.to_csv(RESULTS_DIR / "full_run_timing.csv", index=False)
+
+    config["best_baseline"] = bb
+    save_config(config)
+    sha_end = config_sha256(hash_fields)
+    print("config_sha256 (end):", sha_end)
+    if not dry_run and sha_start != sha_end:
+        raise RuntimeError("config_sha256 changed during run")
+
+    return {
+        "metrics_main": df_main,
+        "metrics_panel": df_panel,
+        "significance": df_sig,
+        "extended": df_ext,
+        "timing": df_timing,
+    }

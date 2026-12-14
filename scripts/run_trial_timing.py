@@ -112,6 +112,9 @@ def main() -> int:
         "python": platform.python_version(),
         **versions,
     }
+    pd.set_option("display.max_rows", None)
+    pd.set_option("display.max_columns", None)
+    pd.set_option("display.width", 200)
     df = pd.DataFrame(rows)
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     df.to_csv(RESULTS_DIR / "trial_timing.csv", index=False)

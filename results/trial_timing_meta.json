@@ -1,0 +1,20 @@
+{
+  "hostname": "e8434e76ce79",
+  "python": "3.13.18",
+  "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+  "momentfm": "0.1.5",
+  "torch": "2.14.1+cu130",
+  "numpy": "2.4.6",
+  "pandas": "2.2.3",
+  "scikit-learn": "1.6.1",
+  "transformers": "4.57.6",
+  "scipy": "1.16.3",
+  "cuda_available": true,
+  "cuda_device": "Tesla T4",
+  "cuda_memory_gb": 15.64,
+  "smoke_large_load_s": 6.82,
+  "smoke_large_infer_s": 0.6,
+  "trial_train_loss_epoch1": 0.192794,
+  "trial_val_mse_epoch1": 0.032584,
+  "trial_trainable_params": 8200
+}

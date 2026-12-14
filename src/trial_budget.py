@@ -94,6 +94,7 @@ def extrapolate_from_trial(
     # Основной ряд 198 (отдельный прогон с MAX_EPOCHS_MAIN): ZS+FT инференс и обучение.
     main_infer = 2 * per_window_infer * n_win_inf_198
     main_ft = t_epoch * max_epochs_main * (n_fit_198 / max(n_fit_198, 1))
+    # t_epoch измерен на n_fit_198 окон за 1 эпоху
     main_total = main_infer + main_ft
 
     panel_total = 0.0

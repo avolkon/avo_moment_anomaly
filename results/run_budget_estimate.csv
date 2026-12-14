@@ -1,0 +1,33 @@
+stage,series_id,seconds_est,notes,n_val_windows,n_test_windows,n_fit_windows,max_epochs,n_infer_windows
+model_load_setup,,37.03987,large ZS+FT init,,,,,
+baselines_main_198,198,4.21992151439972,CPU 3.52s ×1.2,,,,,
+moment_zero_shot_main,198,2.593862,,20.0,154.0,,,
+moment_ft_main,198,382.248375,,,,310.0,15.0,
+moment_infer_post_ft_main,198,2.593862,,,,,,
+panel_zero_shot,198,2.593862,,,,310.0,,174.0
+panel_ft,198,254.83225000000002,,,,,10.0,
+panel_infer_post_ft,198,2.593862,,,,,,
+panel_zero_shot,199,2.847285298850575,,,,247.0,,191.0
+panel_ft,199,203.04376048387098,,,,,10.0,
+panel_infer_post_ft,199,2.847285298850575,,,,,,
+panel_zero_shot,152,0.6708263793103448,,,,54.0,,45.0
+panel_ft,152,44.390133870967745,,,,,10.0,
+panel_infer_post_ft,152,0.6708263793103448,,,,,,
+panel_zero_shot,167,1.4310962758620691,,,,122.0,,96.0
+panel_ft,167,100.28882096774194,,,,,10.0,
+panel_infer_post_ft,167,1.4310962758620691,,,,,,
+panel_zero_shot,195,1.3565600114942529,,,,104.0,,91.0
+panel_ft,195,85.49210967741936,,,,,10.0,
+panel_infer_post_ft,195,1.3565600114942529,,,,,,
+panel_zero_shot,182,0.9689714367816092,,,,22.0,,65.0
+panel_ft,182,18.084869354838712,,,,,10.0,
+panel_infer_post_ft,182,0.9689714367816092,,,,,,
+panel_zero_shot,209,2.250995183908046,,,,116.0,,151.0
+panel_ft,209,95.35658387096775,,,,,10.0,
+panel_infer_post_ft,209,2.250995183908046,,,,,,
+panel_zero_shot,163,0.8944351724137931,,,,60.0,,60.0
+panel_ft,163,49.32237096774194,,,,,10.0,
+panel_infer_post_ft,163,0.8944351724137931,,,,,,
+extended_section7,198,13.774301655172415,score×порог + interleaved est.,,,,,
+statistics,,45.0,bootstrap+Wilcoxon CPU,,,,,
+TOTAL,,1364.309154880362,sum stages,,,,,

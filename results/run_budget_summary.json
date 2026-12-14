@@ -1,0 +1,55 @@
+{
+  "total_seconds": 1364.309154880362,
+  "total_minutes": 22.7384859146727,
+  "run_budget_min": 30,
+  "window_counts_panel": [
+    {
+      "series_id": 198,
+      "n_fit_windows": 310,
+      "n_infer_windows": 174,
+      "seconds_est": 260.019974
+    },
+    {
+      "series_id": 199,
+      "n_fit_windows": 247,
+      "n_infer_windows": 191,
+      "seconds_est": 208.73833108157214
+    },
+    {
+      "series_id": 152,
+      "n_fit_windows": 54,
+      "n_infer_windows": 45,
+      "seconds_est": 45.731786629588434
+    },
+    {
+      "series_id": 167,
+      "n_fit_windows": 122,
+      "n_infer_windows": 96,
+      "seconds_est": 103.15101351946608
+    },
+    {
+      "series_id": 195,
+      "n_fit_windows": 104,
+      "n_infer_windows": 91,
+      "seconds_est": 88.20522970040787
+    },
+    {
+      "series_id": 182,
+      "n_fit_windows": 22,
+      "n_infer_windows": 65,
+      "seconds_est": 20.022812228401932
+    },
+    {
+      "series_id": 209,
+      "n_fit_windows": 116,
+      "n_infer_windows": 151,
+      "seconds_est": 99.85857423878385
+    },
+    {
+      "series_id": 163,
+      "n_fit_windows": 60,
+      "n_infer_windows": 60,
+      "seconds_est": 51.111241312569526
+    }
+  ]
+}

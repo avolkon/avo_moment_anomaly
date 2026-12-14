@@ -35,7 +35,16 @@ def run_baselines_main(
     Возвращает:
         DataFrame метрик.
     """
-    config = dict(config or DEFAULT_CONFIG)
+    if config is None:
+        cfg_path = RESULTS_DIR / "run_config.json"
+        if cfg_path.exists():
+            import json
+
+            config = json.loads(cfg_path.read_text(encoding="utf-8"))
+        else:
+            config = dict(DEFAULT_CONFIG)
+    else:
+        config = dict(config)
     control_randomness(config["seed"])
     series = load_ucr_series(uid=198)
     splits = make_splits(series, main_series=True)

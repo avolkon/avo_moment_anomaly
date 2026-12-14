@@ -63,7 +63,8 @@ def bootstrap_mean_delta(
 def panel_paired_tests(
     df_panel: pd.DataFrame,
     metric: str = "auc_pr",
-    comparisons: list[tuple[str, str, str]] | None = None,
+    comparisons: list[tuple[str, str, str | None]] | None = None,
+    bb_method: str | None = None,
     alpha: float = 0.05,
     seed: int = 42,
 ) -> list[dict[str, Any]]:
@@ -86,8 +87,7 @@ def panel_paired_tests(
 
     rows = []
     raw_p = []
-    bb_method = None
-    if "is_bb" in df_panel.columns:
+    if bb_method is None and "is_bb" in df_panel.columns:
         bb_rows = df_panel.loc[df_panel["is_bb"] == 1, "method"]
         if len(bb_rows):
             bb_method = str(bb_rows.iloc[0])
