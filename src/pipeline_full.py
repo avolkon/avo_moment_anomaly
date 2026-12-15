@@ -27,15 +27,12 @@ from src.moment_model import (
     reconstruct_part,
 )
 from src.pipeline_main import prepare_series_context
+from src.protocol_checkpoint import run_protocol_checkpoints
 from src.repro import control_randomness
 from src.scores import threshold_from_val
 from src.statistics import panel_paired_tests
 from src.timing import flush_append, reset, set_context, timed
 from src.windows import WindowDataset
-
-CONTROL_ADJ_F1_MIN = 0.939
-CONTROL_ADJ_F1_REF = 0.9689
-
 
 def load_run_config(path: Path | None = None) -> dict[str, Any]:
     """Загружает run_config.json."""
@@ -118,7 +115,7 @@ def run_full_pipeline(
     sha = verify_config_sha256(config)
     print("config_sha256 (start):", sha)
     reset(clear=True)
-    set_context("full_run", "")
+    set_context("protocol_checkpoint", 198)
 
     model_size = config.get("MODEL_SIZE", config.get("model_size", "large"))
     if dry_run or not torch.cuda.is_available():
@@ -133,6 +130,17 @@ def run_full_pipeline(
     batch_ft = int(config.get("finetune_batch_size", 16))
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    with timed("protocol_checkpoint_ab"):
+        df_proto = run_protocol_checkpoints(
+            model_size="small" if dry_run else model_size,
+            device=device,
+            batch_size=batch_inf,
+            seed=int(config["seed"]),
+            dry_run=dry_run,
+        )
+    print("protocol_checkpoint:\n", df_proto.to_string(index=False))
+
+    set_context("full_run", "")
     timing_rows: list[dict[str, Any]] = []
     metrics_main_rows: list[dict[str, Any]] = []
 
@@ -178,13 +186,6 @@ def run_full_pipeline(
     )
     metrics_main_rows.append(m_zs)
     timing_rows.append({"stage": "moment_zs_main", "seconds": time.perf_counter() - t0})
-
-    if not dry_run and m_zs["adj_best_f1"] < CONTROL_ADJ_F1_MIN:
-        print(
-            f"INFO: adj_best_f1={m_zs['adj_best_f1']:.4f} на txt-протоколе; "
-            f"демо MOMENT на .out даёт ~{CONTROL_ADJ_F1_REF} (см. Разработка/Протокол_склейка_и_контрольная_точка.md). "
-            f"Плейбукный порог {CONTROL_ADJ_F1_MIN} не применяется к txt без .out."
-        )
 
     t0 = time.perf_counter()
     set_context("moment_ft_main", 198)

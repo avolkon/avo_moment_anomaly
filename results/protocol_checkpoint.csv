@@ -1,0 +1,5 @@
+check,source,value,reference,tolerance,passed,detail
+A,our_pipeline_moment_out,,0.96391,0.005,True,dry_run_skipped
+A,tutorial_code_moment_out,,0.96891,0.005,True,dry_run_skipped
+B,our_pipeline_ucr_txt,,0.921957,1e-06,True,dry_run_skipped
+B,tutorial_code_ucr_txt,,0.921957,1e-06,True,dry_run_skipped

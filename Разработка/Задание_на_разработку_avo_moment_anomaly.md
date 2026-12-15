@@ -50,7 +50,7 @@
 B0 |z|, B1 скользящее среднее (w = 25), B2 IsolationForest на подокнах 64 (шаг 4 на fit, `random_state=42`). Тот же τ-протокол и те же метрики. **Лучший бейзлайн BB** выбирается без теста: AUC-PR на копии val ряда 198 с синтетической аномалией (обращённый фрагмент 800 точек, seed 42; при разнице < 0.01 — более простой, порядок B0 < B1 < B2); выбор фиксируется в `CONFIG` до оценки на тесте и применяется ко всем рядам панели.
 
 ### **6. Zero-shot MOMENT (раздел 4)**
-`MOMENTPipeline.from_pretrained("AutonLab/MOMENT-1-large", model_kwargs={"task_name": "reconstruction"})`, `model.init()`, `model.to(DEVICE).float().eval()`, `torch.no_grad()`, batch 32. Score = SE. Метрики + обязательный двухпанельный график 3–4 окон. Контрольная точка: adjusted best F1 на тесте 198 в пределах ±0.03 от 0.9689 из туториала, т.е. не ниже 0.939 (в статье для tiltAPB2 — 0.96); расхождение объяснить: другое соглашение разметки, scaler на fit, нет даунсэмплинга.
+`MOMENTPipeline.from_pretrained("AutonLab/MOMENT-1-large", model_kwargs={"task_name": "reconstruction"})`, `model.init()`, `model.to(DEVICE).float().eval()`, `torch.no_grad()`, batch 32. Score = SE. Метрики + обязательный двухпанельный график 3–4 окон. **До основного прогона:** контрольные точки **A** (наш pipeline ZS на `.out` как `AnomalyDetectionDataset`, |adj_best_f1−0.968910|≤0.005) и **B** (txt: наш pipeline ≡ код туториала, 1e-6) — `src/protocol_checkpoint.py`, стоп при провале. Сдача метрик на UCR txt.
 
 ### **7. Файнтюнинг (раздел 5, обязательно)**
 1. Новая копия модели с `model_kwargs={"task_name": "reconstruction", "freeze_embedder": True, "freeze_encoder": True, "freeze_head": False, "enable_gradient_checkpointing": False}`; печать числа обучаемых параметров.
@@ -146,7 +146,7 @@ def threshold_from_val(val_scores: np.ndarray, rule: str = "max") -> float:
 - [ ] Лучший бейзлайн BB выбран по val с синтетической аномалией до оценки на тесте и записан в `CONFIG`
 - [ ] Бюджет: пробный замер выполнен (`results/trial_timing.csv`, железо записано); лимит и пределы эпох/панели обоснованы цифрами замера и зафиксированы в ячейке конфигурации до полного прогона
 - [ ] Целостность: `CONFIG` не менялась после старта полного прогона (sha256 в начале и конце совпал, `results/run_config.json`); все числа и выводы — из одного полного Run All; нет переключений панели/модели по ходу
-- [ ] Контрольная точка: zero-shot adjusted best F1 на 198 в пределах ±0.03 от 0.9689
+- [ ] Контрольные точки A и B (`results/protocol_checkpoint.csv`)
 - [ ] Раздел 7: таблица score × порог (выбор по val) и вывод
 - [ ] Ни один порог/гиперпараметр не выбран по тесту (проверка кода ревьюером)
 - [ ] md-заметки только по сохранённым выводам, стиль примера 1, без «гейт/ТЗ/техдизайн/критерий»

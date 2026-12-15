@@ -54,10 +54,19 @@ def main() -> int:
     max_epochs_panel = 10
 
     rows: list[dict] = []
+    protocol_s = t_load + 2 * per_window_infer_gpu * 154
 
     def metrics_block(n_test_points: int, n_methods: int = 3) -> float:
         return adj_per_point * n_test_points * n_methods
 
+    rows.append(
+        {
+            "stage": "protocol_checkpoint_ab",
+            "operation": "zs_infer_out_and_txt",
+            "seconds_est": protocol_s,
+            "notes": "load + 2× test-198 infer large",
+        }
+    )
     rows.append({"stage": "moment_model_cache_init", "operation": "moment_model_cache_init", "seconds_est": t_load * 2})
     rows.append({"stage": "baselines_main", "operation": "baselines", "seconds_est": baselines_s})
 

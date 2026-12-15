@@ -64,6 +64,18 @@ def test_stitch_tutorial_length() -> None:
     assert len(out) == prefix + n_unique
 
 
+def test_protocol_checkpoints_ab() -> None:
+    """Контрольные точки A и B на CPU large."""
+    from src.protocol_checkpoint import run_protocol_checkpoints
+
+    df = run_protocol_checkpoints("large", "cpu", batch_size=32, seed=42)
+    a = df[df["source"] == "our_pipeline_moment_out_header0"].iloc[0]
+    d = df[df["source"] == "delta_ours_minus_tutorial_code"].iloc[0]
+    assert bool(a["passed"])
+    assert bool(d["passed"])
+    assert abs(float(a["value"]) - 0.968910) <= 0.005
+
+
 def test_grid_adj_best_f1_cached_parity() -> None:
     """Кэш adjbestf1 в grid даёт те же значения, что полный evaluate_scores."""
     import numpy as np
@@ -104,6 +116,7 @@ def main() -> int:
     test_ucr_load_and_split()
     test_window_coverage()
     test_stitch_tutorial_length()
+    test_protocol_checkpoints_ab()
     test_grid_adj_best_f1_cached_parity()
     test_metrics_self_check()
     out = {

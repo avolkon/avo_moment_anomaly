@@ -34,12 +34,17 @@
   "best_baseline": "B2_isolation_forest",
   "trial_run": false,
   "STAGE_TIMEOUT_S": 1200,
-  "RUN_BUDGET_MIN": 135,
+  "RUN_BUDGET_MIN": 245,
   "moment_commit": "38f7310ad594100747ca2a8357e9c7ca7d323e0e",
   "reductions_applied": [],
   "session_ceiling_min": 120,
-  "extrapolation_minutes_raw": 102.30449725599156,
-  "extrapolation_seconds": 6138.269835359494,
-  "budget_justification": "См. run_budget_estimate.csv: GPU infer/train из trial T4; adjbestf1×n_test из CPU profile; кэш моделей; Colab#4 overrun: ~63s/GPU epoch при малом числе fit-окон (низняя утилизация) + val-recon/эпоха.",
-  "config_sha256": "b677f80f180a1bf9fbde587f5cbc205dd4569ea96cacfe5f30b4b6a6d3aaeb0d"
+  "extrapolation_minutes_raw": 187.4412849417318,
+  "extrapolation_seconds": 11246.477096503908,
+  "budget_justification": "Вкл. protocol_checkpoint_ab ~23s GPU; см. run_budget_estimate.csv и Техдизайн A+B.",
+  "config_sha256": "ce027e12309b5a2a610e746dc4178b7d061fd70328565b91ef1ad6d826e4a7f8",
+  "protocol_checkpoint": {
+    "check_a_ref": 0.96891,
+    "check_a_tol": 0.005,
+    "check_b_eq_tol": 1e-06
+  }
 }
