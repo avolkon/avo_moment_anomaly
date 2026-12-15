@@ -142,6 +142,14 @@ def main() -> int:
             "seconds_est": 90.0,
         }
     )
+    rows.append(
+        {
+            "stage": "section7_auxiliary",
+            "operation": "working_point_extended_variants",
+            "seconds_est": 330.0,
+            "notes": "overlap128 ZS+FT, discord×9 series, downsample ref, VUS CPU",
+        }
+    )
     rows.append({"stage": "statistics", "operation": "wilcoxon_bootstrap", "seconds_est": stats_s})
 
     df = pd.DataFrame(rows)

@@ -1,3 +1,2 @@
-check,source,value,reference,tolerance,passed,detail
-A,our_pipeline_moment_out_header0,,0.96891,0.005,True,dry_run_skipped
-info,our_pipeline_ucr_txt,,0.921957,0.0,True,dry_run_skipped
+row_id,source
+dry_run,skipped

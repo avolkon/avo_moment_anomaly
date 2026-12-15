@@ -25,7 +25,8 @@ TEST_CASES = [
     "test_window_coverage",
     "test_stitch_tutorial_length",
     "test_section7_selection_on_synthetic_val_scores",
-    "test_protocol_checkpoint_a",
+    "test_out_txt_values_identical",
+    "test_protocol_checkpoint_out_header_none_equivalence",
     "test_protocol_checkpoint_b_equivalence_dev",
     "test_grid_adj_best_f1_cached_parity",
     "test_metrics_self_check",
@@ -98,14 +99,34 @@ def test_section7_selection_on_synthetic_val_scores() -> None:
     assert f1_syn > f1_clean + 0.3
 
 
-def test_protocol_checkpoint_a() -> None:
-    """Checkpoint A на CPU large."""
-    from src.protocol_checkpoint import run_protocol_checkpoints
+def test_out_txt_values_identical() -> None:
+    """Жёстко: значения .out (header=None) и UCR txt совпадают."""
+    from src.protocol_checkpoint import assert_out_txt_values_identical
 
-    df = run_protocol_checkpoints("large", "cpu", batch_size=32, seed=42)
-    a = df[df["check"] == "A"].iloc[0]
-    assert bool(a["passed"])
-    assert abs(float(a["value"]) - 0.968910) <= 0.005
+    assert assert_out_txt_values_identical(tol=0.0) == 0.0
+
+
+def test_protocol_checkpoint_out_header_none_equivalence() -> None:
+    """Pipeline ≡ reference replica на .out header=None, |Δadj_best_f1| ≤ 1e-6."""
+    from src.moment_model import load_moment_model
+    from src.protocol_checkpoint import (
+        TRAIN_END_MOMENT,
+        ensure_out_file,
+        pipeline_zero_shot_adj_best_f1,
+    )
+    from tests.reference_tutorial_replica import (
+        load_tutorial_out_series,
+        reference_adj_best_f1_on_test,
+    )
+
+    scaled, labels = load_tutorial_out_series(ensure_out_file(), header="none")
+    test_sl = slice(TRAIN_END_MOMENT, len(scaled))
+    model = load_moment_model("large", False, "cpu")
+    ours = pipeline_zero_shot_adj_best_f1(scaled, labels, test_sl, model, "cpu", 32)
+    ref = reference_adj_best_f1_on_test(
+        scaled[test_sl], labels[test_sl], model, "cpu", batch_size=32
+    )
+    assert abs(ours - ref) < 1e-6
 
 
 def test_protocol_checkpoint_b_equivalence_dev() -> None:

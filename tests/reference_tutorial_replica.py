@@ -7,13 +7,38 @@
 
 from __future__ import annotations
 
+from typing import Literal, Union
+
 import numpy as np
+import pandas as pd
 import torch
 from torch.utils.data import DataLoader
 
 from momentfm.utils.anomaly_detection_metrics import adjbestf1
 
 SEQ_LEN = 512
+OUT_TRAIN_END = 50000
+
+
+def load_tutorial_out_series(
+    path,
+    header: Union[Literal["none"], int] = 0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Загрузка .out как в туториале (header=0) или полный ряд (header=None)."""
+    from sklearn.preprocessing import StandardScaler
+
+    if header == "none":
+        df = pd.read_csv(path, header=None)
+    else:
+        df = pd.read_csv(path, header=0)
+    col = pd.to_numeric(df.iloc[:, 0], errors="coerce")
+    col.interpolate(method="cubic", inplace=True)
+    raw = col.values.astype(np.float64)
+    labels = df.iloc[:, -1].fillna(0).values.astype(np.int64)
+    scaler = StandardScaler()
+    scaler.fit(raw[:OUT_TRAIN_END].reshape(-1, 1))
+    scaled = scaler.transform(raw.reshape(-1, 1)).ravel()
+    return scaled, labels
 
 
 class _ReferenceTutorialWindows(torch.utils.data.Dataset):

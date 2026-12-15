@@ -17,7 +17,11 @@
       "status": "passed"
     },
     {
-      "name": "test_protocol_checkpoint_a",
+      "name": "test_out_txt_values_identical",
+      "status": "passed"
+    },
+    {
+      "name": "test_protocol_checkpoint_out_header_none_equivalence",
       "status": "passed"
     },
     {

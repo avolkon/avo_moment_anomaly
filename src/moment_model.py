@@ -178,8 +178,8 @@ def moment_scores_for_splits(
     test_ds = WindowDataset(values, labels, splits["test"], stride_eval)
 
     t0 = time.perf_counter()
-    val_recon = reconstruct_part(model, val_ds, batch_size, device=device)
-    test_recon = reconstruct_part(model, test_ds, batch_size, device=device)
+    val_recon = reconstruct_part(model, val_ds, batch_size=batch_size, device=device)
+    test_recon = reconstruct_part(model, test_ds, batch_size=batch_size, device=device)
     runtime = time.perf_counter() - t0
 
     val_x = values[splits["val"]]

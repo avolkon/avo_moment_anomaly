@@ -318,6 +318,16 @@ def run_full_pipeline(
     df_sig = pd.DataFrame(sig_rows)
     df_sig.to_csv(RESULTS_DIR / "significance.csv", index=False)
 
+    def eval_fn(y, s, tau, adj_best_f1_value=None):
+        return evaluate_scores(
+            y,
+            s,
+            tau,
+            anomaly_global=series.anomaly,
+            test_start=splits["test"].start,
+            adj_best_f1_value=adj_best_f1_value,
+        )
+
     t0 = time.perf_counter()
     set_context("extended_section7", 198)
     ext_rows: list[dict] = []
@@ -325,17 +335,6 @@ def run_full_pipeline(
     if dry_run:
         ext_rows = [{"method": "dry_run", "score_kind": "se", "threshold_rule": "max", "selection_role": "primary_val_selected"}]
     else:
-
-        def eval_fn(y, s, tau, adj_best_f1_value=None):
-            return evaluate_scores(
-                y,
-                s,
-                tau,
-                anomaly_global=series.anomaly,
-                test_start=splits["test"].start,
-                adj_best_f1_value=adj_best_f1_value,
-            )
-
         ext_rows, selected_rows = run_extended_section7(
             values,
             labels,
@@ -356,6 +355,26 @@ def run_full_pipeline(
         )
     timing_rows.append({"stage": "extended_section7", "seconds": time.perf_counter() - t0})
 
+    t0 = time.perf_counter()
+    from src.section7_auxiliary import run_section7_auxiliary, save_section7_auxiliary_csv
+
+    wp_df, ext_aux_df = run_section7_auxiliary(
+        values,
+        labels,
+        splits,
+        series.anomaly,
+        model_zs if not dry_run else None,
+        model_ft if not dry_run else None,
+        device,
+        batch_inf,
+        config,
+        panel_ids,
+        eval_fn,
+        dry_run=dry_run,
+    )
+    save_section7_auxiliary_csv(wp_df, ext_aux_df, RESULTS_DIR)
+    timing_rows.append({"stage": "section7_auxiliary", "seconds": time.perf_counter() - t0})
+
     ops_path = RESULTS_DIR / "full_run_timing_ops.csv"
     flush_append(ops_path)
     df_stages = pd.DataFrame(timing_rows)
@@ -372,5 +391,6 @@ def run_full_pipeline(
         "metrics_panel": df_panel,
         "significance": df_sig,
         "extended": df_ext,
+        "working_point": wp_df,
         "timing": df_timing,
     }

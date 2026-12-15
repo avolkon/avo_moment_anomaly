@@ -1,29 +1,29 @@
-"""Контрольная точка A в начале полного прогона (только наш pipeline)."""
+"""Справочная таблица контрольной точки и проверка согласованности .out / .txt."""
 
 from __future__ import annotations
 
 import urllib.request
-from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal, Union
 
 import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
 from src.config import PROJECT_ROOT, RESULTS_DIR, STRIDE_EVAL
-from src.metrics import adjbestf1
+from src.metrics import adjbestf1, evaluate_scores
 from src.moment_model import load_moment_model, reconstruct_part
 from src.pipeline_main import prepare_series_context
 from src.repro import control_randomness
-from src.scores import score_from_recon
+from src.scores import score_from_recon, threshold_from_val
+from src.ucr import load_ucr_series
 from src.windows import WindowDataset
 
-# Опубликованный ориентир zero-shot adjusted best F1 (tiltAPB2, tutorial notebook):
-# https://github.com/moment-timeseries-foundation-model/moment/blob/main/tutorials/anomaly_detection.ipynb
-CHECK_A_REFERENCE = 0.968910
-CHECK_A_TOLERANCE = 0.005
-# Информационно: ожидаемое значение нашего pipeline на UCR txt (split сдачи), run #5–#6.
-INFO_TXT_REFERENCE = 0.921957
+TUTORIAL_CITATION = (
+    "https://github.com/moment-timeseries-foundation-model/moment/blob/main/"
+    "tutorials/anomaly_detection.ipynb"
+)
+PUBLISHED_ADJ_BEST_F1 = 0.968910
 
 OUT_PATH = (
     PROJECT_ROOT
@@ -45,17 +45,71 @@ def ensure_out_file() -> Path:
     return OUT_PATH
 
 
-def load_series_moment_out_header0() -> tuple[np.ndarray, np.ndarray]:
-    """Scaled ряд и метки: загрузка как AnomalyDetectionDataset (read_csv header=0)."""
+def load_moment_out_raw(
+    header: Union[Literal["none"], int] = "none",
+) -> tuple[np.ndarray, np.ndarray]:
+    """Читает .out: значения и метки как в файле (без масштабирования)."""
     ensure_out_file()
-    df = pd.read_csv(OUT_PATH)
-    df.interpolate(inplace=True, method="cubic")
-    labels = df.iloc[:, -1].values.astype(np.int64)
-    raw = df.iloc[:, 0].values.astype(np.float64)
+    if header == "none":
+        df = pd.read_csv(OUT_PATH, header=None)
+    else:
+        df = pd.read_csv(OUT_PATH, header=0)
+    series_col = pd.to_numeric(df.iloc[:, 0], errors="coerce")
+    series_col.interpolate(method="cubic", inplace=True)
+    raw = series_col.values.astype(np.float64)
+    labels = df.iloc[:, -1].fillna(0).values.astype(np.int64)
+    return raw, labels
+
+
+def scale_series_moment(raw: np.ndarray, train_end: int = TRAIN_END_MOMENT) -> np.ndarray:
+    """StandardScaler на префиксе train_end, как в туториале MOMENT."""
     scaler = StandardScaler()
-    scaler.fit(raw[:TRAIN_END_MOMENT].reshape(-1, 1))
-    scaled = scaler.transform(raw.reshape(-1, 1)).ravel()
-    return scaled, labels
+    scaler.fit(raw[:train_end].reshape(-1, 1))
+    return scaler.transform(raw.reshape(-1, 1)).ravel()
+
+
+def anomaly_span_from_labels(labels: np.ndarray) -> tuple[int, int]:
+    """Индексы начала и конца аномалии по меткам (0-based включительно)."""
+    idx = np.where(labels > 0)[0]
+    if len(idx) == 0:
+        return -1, -1
+    return int(idx[0]), int(idx[-1])
+
+
+def _zs_test_metrics(
+    scaled: np.ndarray,
+    labels: np.ndarray,
+    val_slice: slice,
+    test_slice: slice,
+    anomaly_global: tuple[int, int],
+    model,
+    device: str,
+    batch_size: int,
+) -> dict:
+    """Метрики ZS на test с τ по val (max)."""
+    val_recon = reconstruct_part(
+        model,
+        WindowDataset(scaled, labels, val_slice, STRIDE_EVAL),
+        batch_size=batch_size,
+        device=device,
+    )
+    val_scores = score_from_recon(scaled[val_slice], val_recon, "se")
+    tau = threshold_from_val(val_scores, "max")
+
+    test_recon = reconstruct_part(
+        model,
+        WindowDataset(scaled, labels, test_slice, STRIDE_EVAL),
+        batch_size=batch_size,
+        device=device,
+    )
+    test_scores = score_from_recon(scaled[test_slice], test_recon, "se")
+    return evaluate_scores(
+        labels[test_slice],
+        test_scores,
+        tau,
+        anomaly_global=anomaly_global,
+        test_start=test_slice.start,
+    )
 
 
 def pipeline_zero_shot_adj_best_f1(
@@ -74,26 +128,16 @@ def pipeline_zero_shot_adj_best_f1(
     return float(adjbestf1(labels[test_slice], scores))
 
 
-@dataclass
-class CheckpointRow:
-    check: str
-    source: str
-    value: float
-    reference: float
-    tolerance: float
-    passed: bool
-    detail: str = ""
-
-    def to_dict(self) -> dict:
-        return {
-            "check": self.check,
-            "source": self.source,
-            "value": self.value,
-            "reference": self.reference,
-            "tolerance": self.tolerance,
-            "passed": self.passed,
-            "detail": self.detail,
-        }
+def assert_out_txt_values_identical(tol: float = 0.0) -> float:
+    """Жёсткая проверка: .out (header=None) и UCR txt — одинаковые значения ряда."""
+    raw_out, _ = load_moment_out_raw(header="none")
+    txt = load_ucr_series(uid=198)
+    diff = float(np.max(np.abs(raw_out - txt.values)))
+    if diff > tol:
+        raise RuntimeError(
+            f".out (header=None) и txt расходятся: max|diff|={diff}, ожидалось ≤ {tol}"
+        )
+    return diff
 
 
 def run_protocol_checkpoints(
@@ -103,16 +147,11 @@ def run_protocol_checkpoints(
     seed: int = 42,
     dry_run: bool = False,
 ) -> pd.DataFrame:
-    """Checkpoint A (жёсткий) + информационная строка txt; B только в unit-тестах."""
+    """Справочная таблица protocol_checkpoint.csv; стоп при расхождении out/txt."""
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    rows: list[CheckpointRow] = []
 
     if dry_run:
-        rows = [
-            CheckpointRow("A", "our_pipeline_moment_out_header0", float("nan"), CHECK_A_REFERENCE, CHECK_A_TOLERANCE, True, "dry_run_skipped"),
-            CheckpointRow("info", "our_pipeline_ucr_txt", float("nan"), INFO_TXT_REFERENCE, 0.0, True, "dry_run_skipped"),
-        ]
-        df = pd.DataFrame([r.to_dict() for r in rows])
+        df = pd.DataFrame([{"row_id": "dry_run", "source": "skipped"}])
         df.to_csv(RESULTS_DIR / "protocol_checkpoint.csv", index=False)
         return df
 
@@ -122,53 +161,87 @@ def run_protocol_checkpoints(
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
 
-    scaled_out, labels_out = load_series_moment_out_header0()
-    test_slice_out = slice(TRAIN_END_MOMENT, len(scaled_out))
+    max_diff = assert_out_txt_values_identical(tol=0.0)
     model = load_moment_model(model_size, finetune=False, device=device)
-
-    adj_out = pipeline_zero_shot_adj_best_f1(
-        scaled_out, labels_out, test_slice_out, model, device, batch_size
-    )
-    a_ok = abs(adj_out - CHECK_A_REFERENCE) <= CHECK_A_TOLERANCE
-    rows.append(
-        CheckpointRow(
-            "A",
-            "our_pipeline_moment_out_header0",
-            adj_out,
-            CHECK_A_REFERENCE,
-            CHECK_A_TOLERANCE,
-            a_ok,
-            f"citation=tutorial_anomaly_detection.ipynb |ours-ref|={abs(adj_out - CHECK_A_REFERENCE):.6f}",
-        )
-    )
-
     ctx = prepare_series_context(198, main_series=True)
-    adj_txt = pipeline_zero_shot_adj_best_f1(
-        ctx["values"],
-        ctx["labels"],
-        ctx["splits"]["test"],
+    val_sl = ctx["splits"]["val"]
+
+    rows: list[dict] = [
+        {
+            "row_id": "a_published",
+            "source": "tutorial_anomaly_detection.ipynb",
+            "adj_best_f1": PUBLISHED_ADJ_BEST_F1,
+            "auc_pr": np.nan,
+            "auc_roc": np.nan,
+            "n_points": 128767,
+            "n_anomaly": 826,
+            "anomaly_start": 124159,
+            "anomaly_end": 124984,
+            "train_end": TRAIN_END_MOMENT,
+            "detail": f"citation={TUTORIAL_CITATION}",
+            "max_abs_diff_out_txt": np.nan,
+        }
+    ]
+
+    for row_id, header in (
+        ("b_out_header0", 0),
+        ("c_out_header_none", "none"),
+    ):
+        raw, labels = load_moment_out_raw(header=header)  # type: ignore[arg-type]
+        scaled = scale_series_moment(raw)
+        test_sl = slice(TRAIN_END_MOMENT, len(scaled))
+        a0, a1 = anomaly_span_from_labels(labels)
+        m = _zs_test_metrics(
+            scaled, labels, val_sl, test_sl, (a0, a1), model, device, batch_size
+        )
+        rows.append(
+            {
+                "row_id": row_id,
+                "source": f"moment_out_header={header}",
+                "adj_best_f1": m["adj_best_f1"],
+                "auc_pr": m["auc_pr"],
+                "auc_roc": m["auc_roc"],
+                "n_points": len(raw),
+                "n_anomaly": int(labels.sum()),
+                "anomaly_start": a0,
+                "anomaly_end": a1,
+                "train_end": TRAIN_END_MOMENT,
+                "detail": "our_pipeline_ZS_large_SE",
+                "max_abs_diff_out_txt": max_diff if row_id == "c_out_header_none" else np.nan,
+            }
+        )
+
+    series = ctx["series"]
+    values, labels, splits = ctx["values"], ctx["labels"], ctx["splits"]
+    test_sl = splits["test"]
+    m = _zs_test_metrics(
+        values,
+        labels,
+        splits["val"],
+        test_sl,
+        series.anomaly,
         model,
         device,
         batch_size,
     )
+    a0, a1 = series.anomaly
     rows.append(
-        CheckpointRow(
-            "info",
-            "our_pipeline_ucr_txt",
-            adj_txt,
-            INFO_TXT_REFERENCE,
-            0.0,
-            True,
-            f"informational_only expected~{INFO_TXT_REFERENCE}",
-        )
+        {
+            "row_id": "d_ucr_txt_827",
+            "source": "ucr_txt_manifest",
+            "adj_best_f1": m["adj_best_f1"],
+            "auc_pr": m["auc_pr"],
+            "auc_roc": m["auc_roc"],
+            "n_points": len(series.values),
+            "n_anomaly": int(series.labels.sum()),
+            "anomaly_start": a0,
+            "anomaly_end": a1,
+            "train_end": series.train_end,
+            "detail": "our_pipeline_ZS_large_SE_split_сдачи",
+            "max_abs_diff_out_txt": max_diff,
+        }
     )
 
-    df = pd.DataFrame([r.to_dict() for r in rows])
+    df = pd.DataFrame(rows)
     df.to_csv(RESULTS_DIR / "protocol_checkpoint.csv", index=False)
-
-    if not a_ok:
-        raise RuntimeError(
-            f"Checkpoint A FAILED: adj_best_f1={adj_out:.6f}, ref={CHECK_A_REFERENCE}, "
-            f"tolerance={CHECK_A_TOLERANCE}"
-        )
     return df

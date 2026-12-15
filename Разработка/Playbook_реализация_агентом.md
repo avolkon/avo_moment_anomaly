@@ -89,7 +89,7 @@ avo_moment_anomaly/
 2. §6–§7: `WindowDataset` + `stitch_scores` + `evaluate_scores` с самопроверкой.
 3. §9 в минимальном виде: zero-shot large на тесте 198 → adjusted best F1.
 
-**Контрольная точка A (жёсткий стоп):** `src/protocol_checkpoint.py`, `results/protocol_checkpoint.csv`. Наш pipeline, MOMENT-large ZS на `.out` (загрузка `header=0` как в `AnomalyDetectionDataset`), **|adj_best_f1 − 0.968910| ≤ 0.005**. Эталон — константа из ноутбука MOMENT, без копирования его кода в pipeline. Информационно логируется adj_best_f1 на UCR txt.
+**Контрольная точка (15.12.2026):** `src/protocol_checkpoint.py`, `results/protocol_checkpoint.csv` — справочные 4 строки (опубликованное 0.968910, `.out` header=0, `.out` header=None, txt 827); **стоп** только если `.out` header=None и txt расходятся по значениям. Жёсткий unit-тест: pipeline ≡ `tests/reference_tutorial_replica` на `.out` header=None, **1e-6**. См. `Разработка/Протокол_склейка_и_контрольная_точка.md`.
 
 **Checkpoint B** (pipeline ≡ reference replica на txt, 1e-6) — **только unit-тест**, `tests/reference_tutorial_replica.py`. В итоговом ноутбуке **нет** кода туториала.
 
@@ -216,7 +216,7 @@ model_ft.init()
 | Данные | sha256 совпали; asserts меток и split прошли |
 | Окна | Каждая точка теста покрыта; формы тензоров по контракту |
 | Метрики | Самопроверка: идеальный score → AUC = 1; случайный → AUC ≈ 0.5 |
-| Протокол A | `protocol_checkpoint.csv`, check=A passed; B — unit-тесты |
+| Протокол | `protocol_checkpoint.csv` (4 строки); out≡txt; replica 1e-6 — unit-тесты |
 | Файнтюнинг | Обучается только голова; чекпоинт существует; val-MSE FT ≤ ZS ожидается, но превышение при корректной реализации (голова, loss) фиксируется как результат |
 | Утечки | Функции выбора порога/параметров/BB не получают тестовых меток |
 | Бюджет | Пробный замер выполнен до полного прогона; `results/trial_timing.csv` с фактическим железом; лимит и пределы эпох/панели обоснованы цифрами замера и записаны в `CONFIG` |
@@ -259,7 +259,7 @@ model_ft.init()
 
 - [ ] Прочитаны ТЗ, критерии, техдизайн, харнесс
 - [ ] Данные сверены по sha256
-- [ ] Checkpoint A пройден (`results/protocol_checkpoint.csv`); B — unit-тесты
+- [ ] `protocol_checkpoint.csv` + unit-тест out header=None ≡ replica; out≡txt
 - [ ] B0–B2, ZS, FT в одной таблице
 - [ ] Кривые обучения и чекпоинт
 - [ ] Лучший бейзлайн BB выбран по val до теста

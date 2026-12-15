@@ -1,7 +1,7 @@
 {
-  "total_seconds": 6629.501971729037,
-  "total_minutes": 110.49169952881728,
-  "run_budget_min": 145,
+  "total_seconds": 6708.06884208742,
+  "total_minutes": 111.80114736812367,
+  "run_budget_min": 150,
   "gpu_epoch_main_s": 63.29814505747127,
   "gpu_epoch_colab_calibrated_s": 63.0,
   "gpu_per_window_infer_s": 0.01490725287356322,
