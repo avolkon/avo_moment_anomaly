@@ -64,6 +64,30 @@ def test_stitch_tutorial_length() -> None:
     assert len(out) == prefix + n_unique
 
 
+def test_grid_adj_best_f1_cached_parity() -> None:
+    """Кэш adjbestf1 в grid даёт те же значения, что полный evaluate_scores."""
+    import numpy as np
+
+    from src.extended_compare import grid_extended_rows
+    from src.metrics import evaluate_scores
+
+    n = 500
+    rng = np.random.default_rng(7)
+    y = np.zeros(n, dtype=np.int64)
+    y[200:220] = 1
+    s = rng.random(n)
+    val_map = test_map = {"se": s}
+
+    def eval_fn(yt, sc, tau, adj_best_f1_value=None):
+        return evaluate_scores(yt, sc, tau, adj_best_f1_value=adj_best_f1_value)
+
+    rows = grid_extended_rows("t", val_map, test_map, y, eval_fn)
+    full = evaluate_scores(y, s, tau=0.5)
+    for row in rows:
+        if row["score_kind"] == "se":
+            assert abs(row["adj_best_f1"] - full["adj_best_f1"]) < 1e-9
+
+
 def test_metrics_self_check() -> None:
     """Запускает самопроверку метрик (требует momentfm)."""
     try:
@@ -80,6 +104,7 @@ def main() -> int:
     test_ucr_load_and_split()
     test_window_coverage()
     test_stitch_tutorial_length()
+    test_grid_adj_best_f1_cached_parity()
     test_metrics_self_check()
     out = {
         "status": "ok",

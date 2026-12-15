@@ -30,6 +30,7 @@ from src.pipeline_main import prepare_series_context
 from src.repro import control_randomness
 from src.scores import threshold_from_val
 from src.statistics import panel_paired_tests
+from src.timing import flush_append, reset, set_context, timed
 from src.windows import WindowDataset
 
 CONTROL_ADJ_F1_MIN = 0.939
@@ -116,6 +117,8 @@ def run_full_pipeline(
     control_randomness(config["seed"])
     sha = verify_config_sha256(config)
     print("config_sha256 (start):", sha)
+    reset(clear=True)
+    set_context("full_run", "")
 
     model_size = config.get("MODEL_SIZE", config.get("model_size", "large"))
     if dry_run or not torch.cuda.is_available():
@@ -142,27 +145,33 @@ def run_full_pipeline(
     )
 
     t0 = time.perf_counter()
-    bb = config.get("best_baseline") or select_best_baseline(
-        values, splits["val"], splits["fit"]
-    )
-    for method in ["B0_zscore", "B1_moving_average", "B2_isolation_forest"]:
-        tm = time.perf_counter()
-        m = evaluate_baseline_on_test(
-            method, values, labels, splits, series.anomaly, "max"
+    set_context("baselines_main", 198)
+    with timed("select_best_baseline"):
+        bb = config.get("best_baseline") or select_best_baseline(
+            values, splits["val"], splits["fit"]
         )
-        m["runtime_s"] = time.perf_counter() - tm
+    for method in ["B0_zscore", "B1_moving_average", "B2_isolation_forest"]:
+        with timed("baseline_evaluate_test", method=method):
+            m = evaluate_baseline_on_test(
+                method, values, labels, splits, series.anomaly, "max"
+            )
+        m["runtime_s"] = 0.0
         m["is_bb"] = int(method == bb)
         metrics_main_rows.append(m)
     timing_rows.append({"stage": "baselines_main", "seconds": time.perf_counter() - t0})
 
     t0 = time.perf_counter()
-    cache = MomentModelCache(model_size, device)
+    set_context("moment_model_cache_init", 198)
+    with timed("moment_model_cache_init"):
+        cache = MomentModelCache(model_size, device)
     timing_rows.append(
         {"stage": "moment_model_cache_init", "seconds": time.perf_counter() - t0}
     )
 
     t0 = time.perf_counter()
-    model_zs = cache.reset_zero_shot()
+    set_context("moment_zs_main", 198)
+    with timed("moment_reset_zero_shot"):
+        model_zs = cache.reset_zero_shot()
     m_zs = _moment_metrics(
         model_zs, values, labels, splits, series.anomaly,
         batch_inf, device, dry_run, "MOMENT_large_zero_shot",
@@ -178,7 +187,9 @@ def run_full_pipeline(
         )
 
     t0 = time.perf_counter()
-    model_ft = cache.reset_for_finetune()
+    set_context("moment_ft_main", 198)
+    with timed("moment_reset_for_finetune"):
+        model_ft = cache.reset_for_finetune()
     ft_res = finetune_head(
         model_ft,
         _ds(values, labels, splits["fit"], STRIDE_FIT, dry_run, limit_train=True),
@@ -202,7 +213,9 @@ def run_full_pipeline(
     panel_rows: list[dict[str, Any]] = []
     for uid in panel_ids:
         t_series = time.perf_counter()
-        p = prepare_series_context(uid, main_series=False)
+        set_context(f"panel_{uid}", uid)
+        with timed("prepare_series_context"):
+            p = prepare_series_context(uid, main_series=False)
         pv, plab, pspl, pan = p["values"], p["labels"], p["splits"], p["series"].anomaly
 
         m_bb = evaluate_baseline_on_test(bb, pv, plab, pspl, pan, "max")
@@ -249,6 +262,7 @@ def run_full_pipeline(
     df_sig.to_csv(RESULTS_DIR / "significance.csv", index=False)
 
     t0 = time.perf_counter()
+    set_context("extended_section7", 198)
     ext_rows: list[dict] = []
     selected_rows: list[dict] = []
     if dry_run:
@@ -257,9 +271,15 @@ def run_full_pipeline(
         vds = WindowDataset(values, labels, splits["val"], STRIDE_EVAL)
         tds = WindowDataset(values, labels, splits["test"], STRIDE_EVAL)
         val_x, test_x, test_y = values[splits["val"]], values[splits["test"]], labels[splits["test"]]
-        eval_fn: Callable = lambda y, s, tau: evaluate_scores(
-            y, s, tau, series.anomaly, splits["test"].start
-        )
+        def eval_fn(y, s, tau, adj_best_f1_value=None):
+            return evaluate_scores(
+                y,
+                s,
+                tau,
+                anomaly_global=series.anomaly,
+                test_start=splits["test"].start,
+                adj_best_f1_value=adj_best_f1_value,
+            )
         for method_tag, mdl in (
             ("MOMENT_large_zero_shot", cache.reset_zero_shot()),
             ("MOMENT_large_head_ft", model_ft),
@@ -288,7 +308,12 @@ def run_full_pipeline(
         )
     timing_rows.append({"stage": "extended_section7", "seconds": time.perf_counter() - t0})
 
-    df_timing = pd.DataFrame(timing_rows)
+    ops_path = RESULTS_DIR / "full_run_timing_ops.csv"
+    flush_append(ops_path)
+    df_stages = pd.DataFrame(timing_rows)
+    df_stages["operation"] = "stage_total"
+    df_ops = pd.read_csv(ops_path) if ops_path.exists() else pd.DataFrame()
+    df_timing = pd.concat([df_stages, df_ops], ignore_index=True, sort=False)
     df_timing.to_csv(RESULTS_DIR / "full_run_timing.csv", index=False)
 
     sha_end = verify_config_sha256(config)

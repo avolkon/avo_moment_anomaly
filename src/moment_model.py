@@ -19,6 +19,7 @@ from src.config import (
     SEQ_LEN,
 )
 from src.scores import score_from_recon
+from src.timing import timed
 from src.windows import WindowDataset, stitch_moment_tutorial
 
 
@@ -130,21 +131,23 @@ def reconstruct_part(
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False)
     recon_windows: List[np.ndarray] = []
 
-    for batch in loader:
-        if len(batch) == 4:
-            x, input_mask, _, _ = batch
-        else:
-            x, input_mask = batch[0], batch[1]
-        x = x.to(device).float()
-        input_mask = input_mask.to(device)
-        out = model(x_enc=x, input_mask=input_mask)
-        rec = out.reconstruction.detach().cpu().numpy()
-        for i in range(rec.shape[0]):
-            recon_windows.append(rec[i, 0, :])
+    with timed("moment_infer_batches", n_windows=len(dataset), batch_size=batch_size):
+        for batch in loader:
+            if len(batch) == 4:
+                x, input_mask, _, _ = batch
+            else:
+                x, input_mask = batch[0], batch[1]
+            x = x.to(device).float()
+            input_mask = input_mask.to(device)
+            out = model(x_enc=x, input_mask=input_mask)
+            rec = out.reconstruction.detach().cpu().numpy()
+            for i in range(rec.shape[0]):
+                recon_windows.append(rec[i, 0, :])
 
     length = dataset.length_part
-    windows_arr = np.stack(recon_windows, axis=0)
-    return stitch_moment_tutorial(windows_arr, length, seq_len=dataset.seq_len)
+    with timed("moment_stitch_tutorial", n_windows=len(recon_windows), length_part=length):
+        windows_arr = np.stack(recon_windows, axis=0)
+        return stitch_moment_tutorial(windows_arr, length, seq_len=dataset.seq_len)
 
 
 def moment_scores_for_splits(
@@ -267,29 +270,31 @@ def finetune_head(
     for epoch in range(cfg.max_epochs):
         model.train()
         train_losses = []
-        for x, input_mask, _, _ in loader:
-            x = x.to(device).float()
-            input_mask = input_mask.to(device)
-            mask = masker.generate_mask(x, input_mask=input_mask)
-            optimizer.zero_grad()
-            out = model(x_enc=x, input_mask=input_mask, mask=mask)
-            rec = out.reconstruction
-            per_elem = criterion(rec, x)
-            m = input_mask.unsqueeze(1)
-            loss = (per_elem * m).sum() / m.sum().clamp(min=1.0)
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(
-                [p for p in model.parameters() if p.requires_grad],
-                cfg.grad_clip,
-            )
-            optimizer.step()
-            train_losses.append(float(loss.detach().cpu()))
+        with timed("finetune_train_batch_loop", epoch=epoch + 1, n_fit_windows=len(train_ds)):
+            for x, input_mask, _, _ in loader:
+                x = x.to(device).float()
+                input_mask = input_mask.to(device)
+                mask = masker.generate_mask(x, input_mask=input_mask)
+                optimizer.zero_grad()
+                out = model(x_enc=x, input_mask=input_mask, mask=mask)
+                rec = out.reconstruction
+                per_elem = criterion(rec, x)
+                m = input_mask.unsqueeze(1)
+                loss = (per_elem * m).sum() / m.sum().clamp(min=1.0)
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(
+                    [p for p in model.parameters() if p.requires_grad],
+                    cfg.grad_clip,
+                )
+                optimizer.step()
+                train_losses.append(float(loss.detach().cpu()))
 
         model.eval()
-        with torch.no_grad():
-            val_recon = reconstruct_part(
-                model, val_ds, batch_size=cfg.batch_size, device=device
-            )
+        with timed("finetune_val_recon", epoch=epoch + 1, n_val_windows=len(val_ds)):
+            with torch.no_grad():
+                val_recon = reconstruct_part(
+                    model, val_ds, batch_size=cfg.batch_size, device=device
+                )
         val_x = values[val_slice]
         val_mse = float(np.mean((val_x - val_recon) ** 2))
         train_mse = float(np.mean(train_losses))

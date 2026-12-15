@@ -1,0 +1,15 @@
+operation,seconds
+finetune_head,12.072884414998953
+finetune_train_batch_loop,10.759178971999063
+finetune_val_recon,0.2908399420002752
+infer_test,2.025464159999501
+infer_val,0.6980227899994134
+metric_adjbestf1,0.919607946000724
+metric_evaluate_scores_full,1.0267711600008624
+moment_infer_batches,3.0086351139989347
+moment_model_cache_init,1.8219599759995617
+moment_reset_for_finetune,0.0895920169996316
+moment_reset_zero_shot,0.017208621999998286
+moment_stitch_tutorial,0.0018971179997606669
+prepare_series_context,0.03773888599971542
+section7_grid_extended,5.116732125999988

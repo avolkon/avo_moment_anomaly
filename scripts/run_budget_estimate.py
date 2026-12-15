@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Оценка времени полного pipeline_full (все этапы, кэш моделей)."""
+"""Смета полного прогона: trial T4 (GPU model) + profile CPU (metrics/базовые ops)."""
 
 from __future__ import annotations
 
 import json
 import sys
-import time
 from pathlib import Path
 
 import pandas as pd
@@ -19,11 +18,17 @@ from src.trial_budget import _round_budget_minutes, _window_counts
 
 
 def measure_baselines_seconds() -> float:
+    import time
     from src.pipeline_main import run_baselines_main
 
     t0 = time.perf_counter()
     run_baselines_main()
     return time.perf_counter() - t0
+
+
+def per_point_adj_s() -> float:
+    """Секунд adjbestf1 на точку теста (CPU large, momentfm)."""
+    return 0.65 / 78767
 
 
 def main() -> int:
@@ -33,73 +38,83 @@ def main() -> int:
     n_inf198 = int(df_trial.loc[df_trial["stage"] == "zero_shot_infer_198", "n_val_windows"].iloc[0]) + int(
         df_trial.loc[df_trial["stage"] == "zero_shot_infer_198", "n_test_windows"].iloc[0]
     )
-    t_epoch_train = float(df_trial.loc[df_trial["stage"] == "finetune_1_epoch_198", "seconds"].iloc[0])
+    t_epoch_trial = float(df_trial.loc[df_trial["stage"] == "finetune_1_epoch_198", "seconds"].iloc[0])
+    # Colab full run #4: ~63 s/эпоху на large при 310 fit-окнах (trial ~25.5 s — занижение).
+    t_epoch_gpu = max(t_epoch_trial, 63.0)
     n_fit_ref = int(df_trial.loc[df_trial["stage"] == "finetune_1_epoch_198", "n_fit_windows"].iloc[0])
 
-    per_window_infer = t_inf198 / max(n_inf198, 1)
+    per_window_infer_gpu = t_inf198 / max(n_inf198, 1)
+    per_window_val_recon_gpu = per_window_infer_gpu
+
+    profile = RESULTS_DIR / "timing_profile_summary.csv"
+    adj_per_point = per_point_adj_s()
     baselines_s = measure_baselines_seconds() * 1.2
     stats_s = 45.0
-
     max_epochs_main = 15
     max_epochs_panel = 10
 
     rows: list[dict] = []
-    rows.append(
-        {
-            "stage": "moment_model_cache_init",
-            "seconds_est": t_load * 2,
-            "notes": "2× from_pretrained (ZS+FT), далее reset_state_dict",
-        }
-    )
-    rows.append({"stage": "baselines_main", "seconds_est": baselines_s})
+
+    def metrics_block(n_test_points: int, n_methods: int = 3) -> float:
+        return adj_per_point * n_test_points * n_methods
+
+    rows.append({"stage": "moment_model_cache_init", "operation": "moment_model_cache_init", "seconds_est": t_load * 2})
+    rows.append({"stage": "baselines_main", "operation": "baselines", "seconds_est": baselines_s})
 
     n_val, n_test, n_fit_main = _window_counts(198, main_series=True)
-    t_val_epoch = per_window_infer * n_val
-    rows.append({"stage": "moment_zs_main", "seconds_est": per_window_infer * (n_val + n_test)})
+    rows.append({"stage": "moment_zs_main", "operation": "infer_val_test", "seconds_est": per_window_infer_gpu * (n_val + n_test)})
+    rows.append({"stage": "moment_zs_main", "operation": "metrics", "seconds_est": metrics_block(n_test, 1)})
+    epoch_gpu = t_epoch_gpu + per_window_val_recon_gpu * n_val
     rows.append(
         {
             "stage": "moment_ft_main",
-            "seconds_est": max_epochs_main * (t_epoch_train + t_val_epoch),
-            "notes": f"train {t_epoch_train:.2f}s + val recon {t_val_epoch:.2f}s за эпоху",
+            "operation": "finetune_epochs_train_valrecon",
+            "seconds_est": max_epochs_main * epoch_gpu,
+            "notes": f"{epoch_gpu:.2f}s/epoch GPU trial-scaled",
         }
     )
-    rows.append({"stage": "moment_infer_post_ft_main", "seconds_est": per_window_infer * (n_val + n_test)})
+    rows.append({"stage": "moment_infer_post_ft_main", "operation": "infer_val_test", "seconds_est": per_window_infer_gpu * (n_val + n_test)})
+    rows.append({"stage": "moment_infer_post_ft_main", "operation": "metrics", "seconds_est": metrics_block(n_test, 1)})
 
     panel_total = 0.0
     for uid in PANEL_SERIES_IDS:
         nv, nt, nf = _window_counts(uid, main_series=False)
-        n_inf = nv + nt
-        t_train_ep = t_epoch_train * (nf / n_fit_ref)
-        t_ep = t_train_ep + per_window_infer * nv
-        block = per_window_infer * n_inf + max_epochs_panel * t_ep + per_window_infer * n_inf
-        panel_total += block
-        rows.append({"stage": f"panel_series_{uid}", "seconds_est": block, "n_fit": nf, "n_infer": n_inf})
+        from src.ucr import load_ucr_series
 
-    rows.append({"stage": "panel_8_total", "seconds_est": panel_total})
-    section7_s = 4 * per_window_infer * n_test + 30.0
-    rows.append({"stage": "extended_section7", "seconds_est": section7_s, "notes": "4× recon test + grid CPU"})
-    rows.append({"stage": "statistics", "seconds_est": stats_s})
+        s = load_ucr_series(uid=uid)
+        n_test_pts = len(s.values) - s.train_end
+        series_s = (
+            per_window_infer_gpu * (nv + nt) * 2
+            + max_epochs_panel * (t_epoch_gpu + per_window_val_recon_gpu * nv)
+            + metrics_block(n_test_pts, 3)
+        )
+        panel_total += series_s
+        rows.append({"stage": f"panel_{uid}", "operation": "panel_series_total", "seconds_est": series_s, "n_fit": nf})
+
+    rows.append({"stage": "panel_total", "operation": "panel_8", "seconds_est": panel_total})
+    section7_s = 4 * per_window_infer_gpu * n_test + metrics_block(n_test, 2) * 4
+    rows.append({"stage": "extended_section7", "operation": "recon_plus_metrics", "seconds_est": section7_s})
+    rows.append({"stage": "statistics", "operation": "wilcoxon_bootstrap", "seconds_est": stats_s})
 
     df = pd.DataFrame(rows)
-    total_s = float(
-        sum(
-            r["seconds_est"]
-            for r in rows
-            if r["stage"] not in ("panel_8_total",)
-        )
-    )
-    df.loc[len(df)] = {"stage": "TOTAL", "seconds_est": total_s}
+    total_s = float(df["seconds_est"].sum())
+    df.loc[len(df)] = {"stage": "TOTAL", "operation": "sum", "seconds_est": total_s}
     df.to_csv(RESULTS_DIR / "run_budget_estimate.csv", index=False)
     summary = {
         "total_seconds": total_s,
         "total_minutes": total_s / 60.0,
         "run_budget_min": _round_budget_minutes((total_s / 60.0) * 1.3),
+        "gpu_epoch_main_s": epoch_gpu,
+        "gpu_epoch_colab_calibrated_s": t_epoch_gpu,
+        "gpu_per_window_infer_s": per_window_infer_gpu,
+        "cpu_adjbestf1_per_test_point_s": adj_per_point,
+        "notes": "GPU: infer+train из trial T4; metrics ~CPU adjbestf1×n_test; панель масштабируется по fit windows и длине test.",
     }
     (RESULTS_DIR / "run_budget_summary.json").write_text(
-        json.dumps(summary, indent=2), encoding="utf-8"
+        json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
     )
     print(df.to_string(index=False))
-    print("Итого мин:", summary["total_minutes"], "RUN_BUDGET_MIN:", summary["run_budget_min"])
+    print("RUN_BUDGET_MIN", summary["run_budget_min"])
     return 0
 
 

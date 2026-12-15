@@ -8,6 +8,7 @@ from typing import Any, Dict, List
 import numpy as np
 from sklearn.metrics import f1_score
 
+from src.metrics import adjbestf1
 from src.scores import score_from_recon, threshold_from_val
 from src.synthetic import inject_reversed_anomaly
 
@@ -91,11 +92,14 @@ def grid_extended_rows(
         Список словарей-строк.
     """
     rows = []
+    adj_cache: dict[str, float] = {}
     for kind, rule in itertools.product(SCORE_KINDS, THRESHOLD_RULES):
         if kind not in val_scores_map:
             continue
         tau = threshold_from_val(val_scores_map[kind], rule)
-        m = evaluate_fn(test_y, test_scores_map[kind], tau)
+        if kind not in adj_cache:
+            adj_cache[kind] = float(adjbestf1(test_y, test_scores_map[kind]))
+        m = evaluate_fn(test_y, test_scores_map[kind], tau, adj_cache[kind])
         rows.append(
             {
                 "method": method_tag,

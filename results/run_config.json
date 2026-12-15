@@ -34,12 +34,12 @@
   "best_baseline": "B2_isolation_forest",
   "trial_run": false,
   "STAGE_TIMEOUT_S": 1200,
-  "RUN_BUDGET_MIN": 35,
+  "RUN_BUDGET_MIN": 135,
   "moment_commit": "38f7310ad594100747ca2a8357e9c7ca7d323e0e",
   "reductions_applied": [],
   "session_ceiling_min": 120,
-  "extrapolation_minutes_raw": 23.413840194282205,
-  "extrapolation_seconds": 1404.830412,
-  "budget_justification": "Colab T4 trial: results/trial_timing.csv. Смета полного пайплайна (кэш 2×load, reset state_dict на панели, val-recon каждую эпоху FT): results/run_budget_estimate.csv — ~1405 с (~23.4 мин); RUN_BUDGET_MIN=35 (×1.3, кратно 5). Факт Colab run #4 ~5208 с: доминируют ранее повторные from_pretrained (исправлено MomentModelCache) и 10× val-recon/эпоха; оценка эпохи train+val = 25.48+0.30 с с trial, при необходимости уточнить по full_run_timing.csv после повторного прогона. config_sha256 — канон JSON без поля config_sha256; проверка start/end в run_full_pipeline.",
-  "config_sha256": "c40cb04be5e7680a840f1689871d83402c41365326d6c1a05abf94ed04c29b1a"
+  "extrapolation_minutes_raw": 102.30449725599156,
+  "extrapolation_seconds": 6138.269835359494,
+  "budget_justification": "См. run_budget_estimate.csv: GPU infer/train из trial T4; adjbestf1×n_test из CPU profile; кэш моделей; Colab#4 overrun: ~63s/GPU epoch при малом числе fit-окон (низняя утилизация) + val-recon/эпоха.",
+  "config_sha256": "b677f80f180a1bf9fbde587f5cbc205dd4569ea96cacfe5f30b4b6a6d3aaeb0d"
 }

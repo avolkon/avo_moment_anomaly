@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
+from src.timing import timed
+
 from sklearn.metrics import (
     average_precision_score,
     f1_score,
@@ -106,6 +108,7 @@ def evaluate_scores(
     tau: float,
     anomaly_global: tuple[int, int] | None = None,
     test_start: int | None = None,
+    adj_best_f1_value: float | None = None,
 ) -> dict[str, Any]:
     """Считает набор метрик для одной тестовой части.
 
@@ -115,6 +118,7 @@ def evaluate_scores(
         tau: порог с validation.
         anomaly_global: глобальные границы аномалии для UCR-hit.
         test_start: глобальный индекс начала test.
+        adj_best_f1_value: если задано, не пересчитывать adjbestf1 (для сетки порогов).
     Возвращает:
         Словарь метрик.
     """
@@ -122,9 +126,14 @@ def evaluate_scores(
     s = np.asarray(s).astype(np.float64)
 
     pred = (s >= tau).astype(np.int64)
+    if adj_best_f1_value is not None:
+        adj = float(adj_best_f1_value)
+    else:
+        with timed("metric_adjbestf1", n_test_points=len(y)):
+            adj = float(adjbestf1(y, s))
     out: dict[str, Any] = {
         "tau": float(tau),
-        "adj_best_f1": float(adjbestf1(y, s)),
+        "adj_best_f1": adj,
         **_point_metrics(y, pred),
     }
 

@@ -1,5 +1,10 @@
 {
-  "total_seconds": 1404.8304116569323,
-  "total_minutes": 23.413840194282205,
-  "run_budget_min": 35
+  "total_seconds": 6138.269835359494,
+  "total_minutes": 102.30449725599156,
+  "run_budget_min": 135,
+  "gpu_epoch_main_s": 63.29814505747127,
+  "gpu_epoch_colab_calibrated_s": 63.0,
+  "gpu_per_window_infer_s": 0.01490725287356322,
+  "cpu_adjbestf1_per_test_point_s": 8.25218682950982e-06,
+  "notes": "GPU: infer+train из trial T4; metrics ~CPU adjbestf1×n_test; панель масштабируется по fit windows и длине test."
 }
