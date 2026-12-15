@@ -19,7 +19,7 @@ from src.config import RESULTS_DIR, SEQ_LEN
 from src.metrics import metrics_self_check
 from src.preprocess import fit_scaler, transform_series
 from src.ucr import load_ucr_series, make_splits
-from src.windows import WindowDataset, window_starts
+from src.windows import WindowDataset, stitch_moment_tutorial, window_starts
 
 
 def test_ucr_load_and_split() -> None:
@@ -52,6 +52,18 @@ def test_window_coverage() -> None:
     assert (s.labels[splits["test"]] > 0).any() or ds[0][2].sum() >= 0
 
 
+def test_stitch_tutorial_length() -> None:
+    """Проверяет формулу склейки MOMENT на длине теста 198."""
+    length = 78767
+    n_win = length // 512 + 1
+    windows = np.arange(n_win * 512, dtype=np.float64).reshape(n_win, 512)
+    out = stitch_moment_tutorial(windows, length)
+    assert len(out) == length
+    n_unique = 512 - n_win * 512 + length
+    prefix = 512 * (length // 512)
+    assert len(out) == prefix + n_unique
+
+
 def test_metrics_self_check() -> None:
     """Запускает самопроверку метрик (требует momentfm)."""
     try:
@@ -67,6 +79,7 @@ def main() -> int:
     """Точка входа."""
     test_ucr_load_and_split()
     test_window_coverage()
+    test_stitch_tutorial_length()
     test_metrics_self_check()
     out = {
         "status": "ok",

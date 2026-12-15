@@ -100,6 +100,42 @@ class WindowDataset(Dataset):
         return x, input_mask, lab, global_start
 
 
+def stitch_moment_tutorial(windows: np.ndarray, length: int, seq_len: int = SEQ_LEN) -> np.ndarray:
+    """Склеивает окна как в туториале anomaly_detection.ipynb (без усреднения).
+
+    Берёт первые length//seq_len окон без перекрытия и хвост длиной
+    n_unique из последнего окна; перекрывающиеся позиции не усредняются.
+
+    Параметры:
+        windows: массив [N, seq_len] в порядке индексов датасета.
+        length: длина части ряда (число точек).
+        seq_len: длина окна.
+    Возвращает:
+        Ряд длины length.
+    """
+    if windows.size == 0:
+        return np.zeros(length, dtype=np.float64)
+    flat = np.asarray(windows, dtype=np.float64).reshape(-1)
+    n_unique = seq_len - flat.shape[0] + length
+    prefix_len = seq_len * (length // seq_len)
+    if prefix_len >= length or n_unique <= 0:
+        out = flat[:length]
+    elif n_unique > seq_len:
+        raise ValueError(
+            f"Некорректная склейка: length={length}, N={len(windows)}, "
+            f"n_unique={n_unique}"
+        )
+    else:
+        parts = []
+        if prefix_len > 0:
+            parts.append(flat[:prefix_len])
+        parts.append(flat[-n_unique:])
+        out = np.concatenate(parts)
+    if out.shape[0] != length:
+        raise ValueError(f"Длина после склейки {out.shape[0]} != {length}")
+    return out
+
+
 def stitch_scores(
     per_window: np.ndarray,
     starts: np.ndarray,

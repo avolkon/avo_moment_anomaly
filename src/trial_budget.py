@@ -227,9 +227,9 @@ def save_proposed_config(proposed: dict[str, Any]) -> Path:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     export = {k: v for k, v in proposed.items() if k != "extrapolation_detail"}
     export["extrapolation_detail"] = proposed.get("extrapolation_detail", {})
-    export["config_sha256"] = config_sha256(
-        {k: v for k, v in export.items() if k not in ("config_sha256", "extrapolation_detail")}
-    )
+    from src.config import config_for_hash
+
+    export["config_sha256"] = config_sha256(config_for_hash(export))
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(export, fh, indent=2, ensure_ascii=False)
     return path

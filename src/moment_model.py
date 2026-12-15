@@ -19,7 +19,32 @@ from src.config import (
     SEQ_LEN,
 )
 from src.scores import score_from_recon
-from src.windows import WindowDataset
+from src.windows import WindowDataset, stitch_moment_tutorial
+
+
+class MomentModelCache:
+    """Две модели (ZS/FT) загружаются один раз; сброс весов через state_dict."""
+
+    def __init__(self, model_size: str = "large", device: str | None = None):
+        self.model_size = model_size
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.model_zs = load_moment_model(model_size, finetune=False, device=self.device)
+        self.model_ft = load_moment_model(model_size, finetune=True, device=self.device)
+        self._pretrained_state = {
+            k: v.detach().cpu().clone() for k, v in self.model_zs.state_dict().items()
+        }
+
+    def reset_zero_shot(self):
+        """Сбрасывает ZS-модель к предобученным весам."""
+        self.model_zs.load_state_dict(self._pretrained_state)
+        self.model_zs.eval()
+        return self.model_zs
+
+    def reset_for_finetune(self):
+        """Сбрасывает FT-модель к предобученным весам перед обучением головы."""
+        self.model_ft.load_state_dict(self._pretrained_state)
+        self.model_ft.train()
+        return self.model_ft
 
 
 def resolve_model_id(model_size: str) -> str:
@@ -118,15 +143,8 @@ def reconstruct_part(
             recon_windows.append(rec[i, 0, :])
 
     length = dataset.length_part
-    acc = np.zeros(length, dtype=np.float64)
-    cnt = np.zeros(length, dtype=np.float64)
-    seq_len = dataset.seq_len
-    for rec, start_local in zip(recon_windows, dataset.starts):
-        s = int(start_local)
-        valid_len = min(seq_len, length - s)
-        acc[s : s + valid_len] += rec[-valid_len:]
-        cnt[s : s + valid_len] += 1.0
-    return (acc / cnt).astype(np.float64)
+    windows_arr = np.stack(recon_windows, axis=0)
+    return stitch_moment_tutorial(windows_arr, length, seq_len=dataset.seq_len)
 
 
 def moment_scores_for_splits(
@@ -287,7 +305,7 @@ def finetune_head(
         if val_mse < best_val - 1e-8:
             best_val = val_mse
             best_epoch = epoch + 1
-            best_state = {k: v.cpu().clone() for k, v in model.state_dict().items()}
+            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
             torch.save(best_state, ckpt_path)
             patience_left = cfg.patience
         else:

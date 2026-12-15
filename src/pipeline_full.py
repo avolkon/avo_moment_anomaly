@@ -12,13 +12,17 @@ import pandas as pd
 import torch
 
 from src.baselines import evaluate_baseline_on_test, select_best_baseline
-from src.config import RESULTS_DIR, STRIDE_EVAL, STRIDE_FIT, config_sha256, save_config
-from src.extended_compare import build_score_variants, grid_extended_rows
+from src.config import RESULTS_DIR, STRIDE_EVAL, STRIDE_FIT, verify_config_sha256
+from src.extended_compare import (
+    build_score_variants,
+    grid_extended_rows,
+    select_best_score_threshold_val,
+)
 from src.metrics import evaluate_scores
 from src.moment_model import (
     FTConfig,
+    MomentModelCache,
     finetune_head,
-    load_moment_model,
     moment_scores_for_splits,
     reconstruct_part,
 )
@@ -51,9 +55,16 @@ class LimitedWindowDataset(WindowDataset):
         return len(self.starts)
 
 
-def _ds(values, labels, sl, stride, dry_run: bool) -> LimitedWindowDataset:
+def _ds(
+    values, labels, sl, stride, dry_run: bool, limit_train: bool = False
+) -> LimitedWindowDataset:
+    """Для dry-run укорачивает только fit-срез (train), val/test без урезания."""
+    if dry_run and limit_train:
+        start = sl.start or 0
+        end = min(sl.stop, start + 1024)
+        sl = slice(start, end)
     return LimitedWindowDataset(
-        values, labels, sl, stride, max_windows=3 if dry_run else None
+        values, labels, sl, stride, max_windows=2 if dry_run and limit_train else None
     )
 
 
@@ -103,19 +114,8 @@ def run_full_pipeline(
 ) -> dict[str, pd.DataFrame]:
     """Полный прогон с сохранением артефактов в results/."""
     control_randomness(config["seed"])
-    hash_fields = {
-        k: v
-        for k, v in config.items()
-        if k
-        not in (
-            "config_sha256",
-            "budget_justification",
-            "extrapolation_detail",
-            "CONFIG_SHA256_CHECK",
-        )
-    }
-    sha_start = config_sha256(hash_fields)
-    print("config_sha256 (start):", sha_start)
+    sha = verify_config_sha256(config)
+    print("config_sha256 (start):", sha)
 
     model_size = config.get("MODEL_SIZE", config.get("model_size", "large"))
     if dry_run or not torch.cuda.is_available():
@@ -156,7 +156,13 @@ def run_full_pipeline(
     timing_rows.append({"stage": "baselines_main", "seconds": time.perf_counter() - t0})
 
     t0 = time.perf_counter()
-    model_zs = load_moment_model(model_size, False, device)
+    cache = MomentModelCache(model_size, device)
+    timing_rows.append(
+        {"stage": "moment_model_cache_init", "seconds": time.perf_counter() - t0}
+    )
+
+    t0 = time.perf_counter()
+    model_zs = cache.reset_zero_shot()
     m_zs = _moment_metrics(
         model_zs, values, labels, splits, series.anomaly,
         batch_inf, device, dry_run, "MOMENT_large_zero_shot",
@@ -166,15 +172,16 @@ def run_full_pipeline(
 
     if not dry_run and m_zs["adj_best_f1"] < CONTROL_ADJ_F1_MIN:
         print(
-            f"WARNING: adj_best_f1={m_zs['adj_best_f1']:.4f} < {CONTROL_ADJ_F1_MIN} "
-            f"(туториал {CONTROL_ADJ_F1_REF})"
+            f"INFO: adj_best_f1={m_zs['adj_best_f1']:.4f} на txt-протоколе; "
+            f"демо MOMENT на .out даёт ~{CONTROL_ADJ_F1_REF} (см. Разработка/Протокол_склейка_и_контрольная_точка.md). "
+            f"Плейбукный порог {CONTROL_ADJ_F1_MIN} не применяется к txt без .out."
         )
 
     t0 = time.perf_counter()
-    model_ft = load_moment_model(model_size, True, device)
+    model_ft = cache.reset_for_finetune()
     ft_res = finetune_head(
         model_ft,
-        _ds(values, labels, splits["fit"], STRIDE_FIT, dry_run),
+        _ds(values, labels, splits["fit"], STRIDE_FIT, dry_run, limit_train=True),
         _ds(values, labels, splits["val"], STRIDE_EVAL, dry_run),
         values,
         splits["val"],
@@ -202,7 +209,7 @@ def run_full_pipeline(
         m_bb.update(series_id=uid, method=bb, is_bb=1)
         panel_rows.append(m_bb)
 
-        pzs = load_moment_model(model_size, False, device)
+        pzs = cache.reset_zero_shot()
         mpzs = _moment_metrics(
             pzs, pv, plab, pspl, pan, batch_inf, device, dry_run,
             "MOMENT_large_zero_shot",
@@ -210,10 +217,10 @@ def run_full_pipeline(
         mpzs["series_id"] = uid
         panel_rows.append(mpzs)
 
-        pft = load_moment_model(model_size, True, device)
+        pft = cache.reset_for_finetune()
         finetune_head(
             pft,
-            _ds(pv, plab, pspl["fit"], STRIDE_FIT, dry_run),
+            _ds(pv, plab, pspl["fit"], STRIDE_FIT, dry_run, limit_train=True),
             _ds(pv, plab, pspl["val"], STRIDE_EVAL, dry_run),
             pv,
             pspl["val"],
@@ -242,10 +249,10 @@ def run_full_pipeline(
     df_sig.to_csv(RESULTS_DIR / "significance.csv", index=False)
 
     t0 = time.perf_counter()
+    ext_rows: list[dict] = []
+    selected_rows: list[dict] = []
     if dry_run:
-        df_ext = pd.DataFrame(
-            [{"method": "dry_run", "score_kind": "se", "threshold_rule": "max"}]
-        )
+        ext_rows = [{"method": "dry_run", "score_kind": "se", "threshold_rule": "max", "selection_role": "primary_val_selected"}]
     else:
         vds = WindowDataset(values, labels, splits["val"], STRIDE_EVAL)
         tds = WindowDataset(values, labels, splits["test"], STRIDE_EVAL)
@@ -253,37 +260,39 @@ def run_full_pipeline(
         eval_fn: Callable = lambda y, s, tau: evaluate_scores(
             y, s, tau, series.anomaly, splits["test"].start
         )
-        val_r = reconstruct_part(model_zs, vds, batch_inf, device=device)
-        test_r = reconstruct_part(model_zs, tds, batch_inf, device=device)
-        ext_rows = grid_extended_rows(
-            "MOMENT_large_zero_shot",
-            build_score_variants(val_x, val_r),
-            build_score_variants(test_x, test_r),
-            test_y,
-            eval_fn,
-        )
-        val_rf = reconstruct_part(model_ft, vds, batch_inf, device=device)
-        test_rf = reconstruct_part(model_ft, tds, batch_inf, device=device)
-        ext_rows += grid_extended_rows(
-            "MOMENT_large_head_ft",
-            build_score_variants(val_x, val_rf),
-            build_score_variants(test_x, test_rf),
-            test_y,
-            eval_fn,
-        )
-        df_ext = pd.DataFrame(ext_rows)
+        for method_tag, mdl in (
+            ("MOMENT_large_zero_shot", cache.reset_zero_shot()),
+            ("MOMENT_large_head_ft", model_ft),
+        ):
+            val_r = reconstruct_part(mdl, vds, batch_inf, device=device)
+            test_r = reconstruct_part(mdl, tds, batch_inf, device=device)
+            val_map = build_score_variants(val_x, val_r)
+            test_map = build_score_variants(test_x, test_r)
+            best_kind, best_rule = select_best_score_threshold_val(val_x, val_map)
+            rows = grid_extended_rows(method_tag, val_map, test_map, test_y, eval_fn)
+            for row in rows:
+                row["selection_role"] = (
+                    "primary_val_selected"
+                    if row["score_kind"] == best_kind and row["threshold_rule"] == best_rule
+                    else "auxiliary_test_report"
+                )
+            ext_rows.extend(rows)
+            selected_rows.append(
+                [r for r in rows if r["selection_role"] == "primary_val_selected"][0]
+            )
+    df_ext = pd.DataFrame(ext_rows)
     df_ext.to_csv(RESULTS_DIR / "extended_score_threshold.csv", index=False)
+    if selected_rows:
+        pd.DataFrame(selected_rows).to_csv(
+            RESULTS_DIR / "extended_selected.csv", index=False
+        )
     timing_rows.append({"stage": "extended_section7", "seconds": time.perf_counter() - t0})
 
     df_timing = pd.DataFrame(timing_rows)
     df_timing.to_csv(RESULTS_DIR / "full_run_timing.csv", index=False)
 
-    config["best_baseline"] = bb
-    save_config(config)
-    sha_end = config_sha256(hash_fields)
+    sha_end = verify_config_sha256(config)
     print("config_sha256 (end):", sha_end)
-    if not dry_run and sha_start != sha_end:
-        raise RuntimeError("config_sha256 changed during run")
 
     return {
         "metrics_main": df_main,

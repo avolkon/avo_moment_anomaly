@@ -63,16 +63,38 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 
+def config_for_hash(config: dict[str, Any]) -> dict[str, Any]:
+    """Канонический словарь для хэша (без поля config_sha256)."""
+    return {k: v for k, v in config.items() if k != "config_sha256"}
+
+
 def config_sha256(config: dict[str, Any]) -> str:
-    """Возвращает sha256 канонического JSON-представления конфигурации.
+    """Возвращает sha256 канонического JSON конфигурации без config_sha256.
 
     Параметры:
         config: словарь конфигурации прогона.
     Возвращает:
         Шестнадцатеричный хэш sha256.
     """
-    payload = json.dumps(config, sort_keys=True, ensure_ascii=False)
+    payload = json.dumps(config_for_hash(config), sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def verify_config_sha256(config: dict[str, Any]) -> str:
+    """Проверяет совпадение config_sha256 в файле с пересчётом.
+
+    Параметры:
+        config: загруженный run_config.json.
+    Возвращает:
+        Хэш при успехе.
+    """
+    stored = config.get("config_sha256")
+    computed = config_sha256(config)
+    if stored != computed:
+        raise ValueError(
+            f"config_sha256 не совпадает: в файле {stored}, пересчёт {computed}"
+        )
+    return stored
 
 
 def save_config(config: dict[str, Any], path: Path | None = None) -> Path:
@@ -87,7 +109,7 @@ def save_config(config: dict[str, Any], path: Path | None = None) -> Path:
     path = path or RESULTS_DIR / "run_config.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     out = dict(config)
-    out["config_sha256"] = config_sha256(config)
+    out["config_sha256"] = config_sha256(out)
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(out, fh, indent=2, ensure_ascii=False)
     return path
