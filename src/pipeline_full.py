@@ -13,11 +13,7 @@ import torch
 
 from src.baselines import evaluate_baseline_on_test, select_best_baseline
 from src.config import RESULTS_DIR, STRIDE_EVAL, STRIDE_FIT, verify_config_sha256
-from src.extended_compare import (
-    build_score_variants,
-    grid_extended_rows,
-    select_best_score_threshold_val,
-)
+from src.section7 import run_extended_section7
 from src.metrics import evaluate_scores
 from src.moment_model import (
     FTConfig,
@@ -30,7 +26,12 @@ from src.pipeline_main import prepare_series_context
 from src.protocol_checkpoint import run_protocol_checkpoints
 from src.repro import control_randomness
 from src.scores import threshold_from_val
-from src.statistics import panel_paired_tests
+from src.statistics import (
+    panel_leave_one_out,
+    panel_paired_tests,
+    panel_per_series_deltas,
+    series_198_auxiliary_rows,
+)
 from src.timing import flush_append, reset, set_context, timed
 from src.windows import WindowDataset
 
@@ -255,10 +256,65 @@ def run_full_pipeline(
 
     sig_rows = panel_paired_tests(df_panel, metric="auc_pr", bb_method=bb)
     for aux_metric in ("auc_roc", "adj_best_f1"):
-        for row in panel_paired_tests(df_panel, metric=aux_metric, bb_method=bb):
-            row["role"] = "auxiliary"
-            row["p_holm"] = None
-            sig_rows.append(row)
+        sig_rows.extend(
+            panel_paired_tests(
+                df_panel,
+                metric=aux_metric,
+                bb_method=bb,
+                role="auxiliary",
+                apply_holm=False,
+            )
+        )
+
+    per_series = panel_per_series_deltas(df_panel, bb, metric="auc_pr")
+    per_series.to_csv(RESULTS_DIR / "per_series_deltas.csv", index=False)
+    loo_df = panel_leave_one_out(df_panel, bb, metric="auc_pr")
+    median_rows = []
+    for comp in per_series["comparison"].unique():
+        sub = per_series[per_series["comparison"] == comp]
+        median_rows.append(
+            {
+                "left_out_series_id": -1,
+                "comparison": comp,
+                "metric": "auc_pr",
+                "delta": float(sub["delta"].median()),
+                "ci_low": np.nan,
+                "ci_high": np.nan,
+                "p_value": np.nan,
+                "test": "median_per_series",
+                "n": len(sub),
+                "role": "auxiliary",
+                "level": "panel_8_loo",
+            }
+        )
+    loo_out = pd.concat([loo_df, pd.DataFrame(median_rows)], ignore_index=True)
+    loo_out.to_csv(RESULTS_DIR / "sensitivity_loo.csv", index=False)
+
+    if not dry_run:
+        test_sl = splits["test"]
+        from src.baselines import compute_baseline_scores
+        from src.scores import score_from_recon
+
+        tds = WindowDataset(values, labels, test_sl, STRIDE_EVAL)
+        test_recon_zs = reconstruct_part(model_zs, tds, batch_inf, device=device)
+        test_recon_ft = reconstruct_part(model_ft, tds, batch_inf, device=device)
+        bb_scores = compute_baseline_scores(bb, values, splits["fit"])[test_sl]
+        zs_scores = score_from_recon(values[test_sl], test_recon_zs, "se")
+        ft_scores = score_from_recon(values[test_sl], test_recon_ft, "se")
+        sig_rows.extend(
+            series_198_auxiliary_rows(
+                values,
+                labels,
+                splits,
+                zs_scores,
+                ft_scores,
+                bb_scores,
+                test_recon_zs,
+                test_recon_ft,
+                tds,
+            )
+        )
+
     df_sig = pd.DataFrame(sig_rows)
     df_sig.to_csv(RESULTS_DIR / "significance.csv", index=False)
 
@@ -269,9 +325,7 @@ def run_full_pipeline(
     if dry_run:
         ext_rows = [{"method": "dry_run", "score_kind": "se", "threshold_rule": "max", "selection_role": "primary_val_selected"}]
     else:
-        vds = WindowDataset(values, labels, splits["val"], STRIDE_EVAL)
-        tds = WindowDataset(values, labels, splits["test"], STRIDE_EVAL)
-        val_x, test_x, test_y = values[splits["val"]], values[splits["test"]], labels[splits["test"]]
+
         def eval_fn(y, s, tau, adj_best_f1_value=None):
             return evaluate_scores(
                 y,
@@ -281,26 +335,19 @@ def run_full_pipeline(
                 test_start=splits["test"].start,
                 adj_best_f1_value=adj_best_f1_value,
             )
-        for method_tag, mdl in (
-            ("MOMENT_large_zero_shot", cache.reset_zero_shot()),
-            ("MOMENT_large_head_ft", model_ft),
-        ):
-            val_r = reconstruct_part(mdl, vds, batch_inf, device=device)
-            test_r = reconstruct_part(mdl, tds, batch_inf, device=device)
-            val_map = build_score_variants(val_x, val_r)
-            test_map = build_score_variants(test_x, test_r)
-            best_kind, best_rule = select_best_score_threshold_val(val_x, val_map)
-            rows = grid_extended_rows(method_tag, val_map, test_map, test_y, eval_fn)
-            for row in rows:
-                row["selection_role"] = (
-                    "primary_val_selected"
-                    if row["score_kind"] == best_kind and row["threshold_rule"] == best_rule
-                    else "auxiliary_test_report"
-                )
-            ext_rows.extend(rows)
-            selected_rows.append(
-                [r for r in rows if r["selection_role"] == "primary_val_selected"][0]
-            )
+
+        ext_rows, selected_rows = run_extended_section7(
+            values,
+            labels,
+            splits,
+            series.anomaly,
+            cache.reset_zero_shot(),
+            model_ft,
+            device,
+            batch_inf,
+            int(config["seed"]),
+            eval_fn,
+        )
     df_ext = pd.DataFrame(ext_rows)
     df_ext.to_csv(RESULTS_DIR / "extended_score_threshold.csv", index=False)
     if selected_rows:

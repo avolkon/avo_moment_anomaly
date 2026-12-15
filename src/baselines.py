@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Callable, Dict
+from pathlib import Path
+from typing import Callable, Dict, List
 
 import numpy as np
+import pandas as pd
 from sklearn.ensemble import IsolationForest
+from sklearn.metrics import average_precision_score
 
-from src.config import BASELINE_ORDER, SEED
+from src.config import BASELINE_ORDER, RESULTS_DIR, SEED
 from src.metrics import evaluate_scores
 from src.scores import score_from_recon, threshold_from_val
 from src.synthetic import inject_reversed_anomaly
@@ -142,14 +145,20 @@ def select_best_baseline(
     values_syn = values.copy()
     values_syn[val_slice] = val_x_syn
 
-    from sklearn.metrics import average_precision_score
-
     best_method = BASELINE_ORDER[0]
     best_pr = -1.0
+    report_rows: List[dict] = []
     for method in BASELINE_ORDER:
         full_scores = compute_baseline_scores(method, values_syn, fit_slice)
         syn_scores = full_scores[val_slice]
         pr = float(average_precision_score(val_y_syn, syn_scores))
+        report_rows.append(
+            {
+                "method": method,
+                "auc_pr_val_synthetic": pr,
+                "selected_bb": 0,
+            }
+        )
         if pr > best_pr + 1e-5 or (
             abs(pr - best_pr) < 0.01
             and BASELINE_ORDER.index(method)
@@ -157,6 +166,11 @@ def select_best_baseline(
         ):
             best_pr = pr
             best_method = method
+    for row in report_rows:
+        row["selected_bb"] = int(row["method"] == best_method)
+    out = RESULTS_DIR / "bb_selection_val.csv"
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(report_rows).to_csv(out, index=False)
     return best_method
 
 

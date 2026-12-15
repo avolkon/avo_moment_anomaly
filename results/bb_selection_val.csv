@@ -1,0 +1,4 @@
+method,auc_pr_val_synthetic,selected_bb
+B0_zscore,0.08154733840639149,0
+B1_moving_average,0.08118577286971748,0
+B2_isolation_forest,0.4158871670041138,1

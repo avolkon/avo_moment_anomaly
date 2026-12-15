@@ -10,7 +10,6 @@ from sklearn.metrics import f1_score
 
 from src.metrics import adjbestf1
 from src.scores import score_from_recon, threshold_from_val
-from src.synthetic import inject_reversed_anomaly
 
 SCORE_KINDS = ["se", "ae", "se_smooth64", "window_mse", "interleaved"]
 THRESHOLD_RULES = ["max", "q999", "q99", "mean3std"]
@@ -44,22 +43,17 @@ def build_score_variants(
 
 
 def select_best_score_threshold_val(
-    val_x: np.ndarray,
+    val_y_syn: np.ndarray,
     score_variants_val: Dict[str, np.ndarray],
-    seed: int = 42,
 ) -> tuple[str, str]:
-    """Выбирает лучшую пару score×порог по F1 на val с синтетической аномалией.
+    """Выбирает лучшую пару score×порог по F1 на val (метки и score — с синтетикой).
 
     Параметры:
-        val_x: validation ряд (без синтетики в score — синтетика в labels).
-        score_variants_val: score на val для каждого kind.
-        seed: seed вставки.
+        val_y_syn: метки validation с синтетической аномалией.
+        score_variants_val: score на val, посчитанные на ряду со вставкой.
     Возвращает:
         (kind, threshold_rule).
     """
-    val_y = np.zeros(len(val_x), dtype=np.int64)
-    _, val_y_syn = inject_reversed_anomaly(val_x.copy(), val_y.copy(), seed=seed)
-
     best = ("se", "max")
     best_f1 = -1.0
     for kind, s in score_variants_val.items():

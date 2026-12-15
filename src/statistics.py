@@ -1,23 +1,20 @@
-"""Статистические сравнения: Вилкоксон, Холм, бутстрэп."""
+"""Статистические сравнения: Вилкоксон, Холм, бутстрэп, LOO, ряд 198."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 import pandas as pd
 from scipy.stats import wilcoxon
+from sklearn.metrics import average_precision_score, roc_auc_score
+
+from src.metrics import evaluate_scores
+from src.windows import WindowDataset, test_window_owner_indices
 
 
 def holm_correction(p_values: list[float], alpha: float = 0.05) -> list[float]:
-    """Поправка Холма для семейства гипотез.
-
-    Параметры:
-        p_values: список p-value в фиксированном порядке семейства.
-        alpha: уровень значимости.
-    Возвращает:
-        Список скорректированных p_holm.
-    """
+    """Поправка Холма для семейства гипотез."""
     m = len(p_values)
     order = np.argsort(p_values)
     sorted_p = np.array(p_values)[order]
@@ -36,15 +33,7 @@ def bootstrap_mean_delta(
     n_boot: int = 2000,
     seed: int = 42,
 ) -> dict[str, float]:
-    """Бутстрэп 95% ДИ для среднего разности метрик по рядам.
-
-    Параметры:
-        deltas: массив Δ по независимым единицам (рядам).
-        n_boot: число итераций.
-        seed: seed.
-    Возвращает:
-        delta, ci_low, ci_high.
-    """
+    """Бутстрэп 95% ДИ для среднего разности метрик по рядам."""
     rng = np.random.default_rng(seed)
     deltas = np.asarray(deltas, dtype=np.float64)
     mean_d = float(np.mean(deltas))
@@ -60,6 +49,53 @@ def bootstrap_mean_delta(
     }
 
 
+def _ci_excludes_zero(ci_low: float, ci_high: float) -> bool:
+    return (ci_low > 0) or (ci_high < 0)
+
+
+def _paired_row(
+    level: str,
+    comp_name: str,
+    metric: str,
+    delta: np.ndarray,
+    role: str,
+    alpha: float,
+    seed: int,
+    holm_p: float | None = None,
+) -> dict[str, Any]:
+    """Одна строка significance с флагами значимости."""
+    try:
+        res = wilcoxon(delta, alternative="two-sided", zero_method="wilcox")
+        p = float(res.pvalue)
+    except ValueError:
+        p = float("nan")
+    boot = bootstrap_mean_delta(delta, seed=seed)
+    raw_sig = bool(
+        not np.isnan(p) and p < alpha and _ci_excludes_zero(boot["ci_low"], boot["ci_high"])
+    )
+    row: dict[str, Any] = {
+        "level": level,
+        "comparison": comp_name,
+        "metric": metric,
+        "delta": boot["delta"],
+        "ci_low": boot["ci_low"],
+        "ci_high": boot["ci_high"],
+        "p_value": p,
+        "test": "wilcoxon",
+        "n": len(delta),
+        "role": role,
+        "p_holm": holm_p,
+        "significant_raw_005": raw_sig,
+    }
+    if role == "primary" and holm_p is not None:
+        row["significant_005"] = bool(
+            holm_p < alpha and _ci_excludes_zero(boot["ci_low"], boot["ci_high"])
+        )
+    else:
+        row["significant_005"] = np.nan
+    return row
+
+
 def panel_paired_tests(
     df_panel: pd.DataFrame,
     metric: str = "auc_pr",
@@ -67,65 +103,130 @@ def panel_paired_tests(
     bb_method: str | None = None,
     alpha: float = 0.05,
     seed: int = 42,
+    role: str = "primary",
+    apply_holm: bool = True,
 ) -> list[dict[str, Any]]:
-    """Парные тесты по панели рядов для заданного семейства сравнений.
-
-    Параметры:
-        df_panel: столбцы series_id, method, auc_pr, ...
-        metric: имя метрики.
-        comparisons: список (comparison_name, method_a, method_b); по умолчанию FT vs ZS и FT vs BB.
-        alpha: уровень значимости.
-        seed: seed бутстрэпа.
-    Возвращает:
-        Список записей для significance.csv.
-    """
+    """Парные тесты по панели рядов."""
     if comparisons is None:
         comparisons = [
             ("FT_vs_ZS", "MOMENT_large_head_ft", "MOMENT_large_zero_shot"),
             ("FT_vs_BB", "MOMENT_large_head_ft", None),
         ]
 
-    rows = []
-    raw_p = []
     if bb_method is None and "is_bb" in df_panel.columns:
         bb_rows = df_panel.loc[df_panel["is_bb"] == 1, "method"]
         if len(bb_rows):
             bb_method = str(bb_rows.iloc[0])
 
+    primary_rows = []
+    raw_p = []
     for comp_name, method_hi, method_lo in comparisons:
         pivot = df_panel.pivot(index="series_id", columns="method", values=metric)
         if method_lo is None:
             method_lo = bb_method or "B1_moving_average"
-        a = pivot[method_hi].values
-        b = pivot[method_lo].values
-        delta = a - b
+        delta = pivot[method_hi].values - pivot[method_lo].values
         try:
             res = wilcoxon(delta, alternative="two-sided", zero_method="wilcox")
             p = float(res.pvalue)
         except ValueError:
             p = float("nan")
+        raw_p.append(p)
         boot = bootstrap_mean_delta(delta, seed=seed)
+        primary_rows.append((comp_name, delta, p, boot))
+
+    if apply_holm and role == "primary":
+        holm_p = holm_correction([p if not np.isnan(p) else 1.0 for p in raw_p], alpha)
+    else:
+        holm_p = [None] * len(primary_rows)
+    rows = []
+    for (comp_name, delta, p, boot), ph in zip(primary_rows, holm_p):
+        rows.append(
+            _paired_row(
+                "panel_8",
+                comp_name,
+                metric,
+                delta,
+                role,
+                alpha,
+                seed,
+                holm_p=ph,
+            )
+        )
+    return rows
+
+
+def panel_per_series_deltas(
+    df_panel: pd.DataFrame,
+    bb_method: str,
+    metric: str = "auc_pr",
+) -> pd.DataFrame:
+    """Дельты метрики по каждому ряду панели для primary-сравнений."""
+    rows = []
+    for comp, hi, lo in (
+        ("FT_vs_ZS", "MOMENT_large_head_ft", "MOMENT_large_zero_shot"),
+        ("FT_vs_BB", "MOMENT_large_head_ft", bb_method),
+    ):
+        pivot = df_panel.pivot(index="series_id", columns="method", values=metric)
+        for sid in pivot.index:
+            rows.append(
+                {
+                    "series_id": int(sid),
+                    "comparison": comp,
+                    "metric": metric,
+                    "delta": float(pivot.loc[sid, hi] - pivot.loc[sid, lo]),
+                    "role": "auxiliary",
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def panel_leave_one_out(
+    df_panel: pd.DataFrame,
+    bb_method: str,
+    metric: str = "auc_pr",
+    alpha: float = 0.05,
+    seed: int = 42,
+) -> pd.DataFrame:
+    """Leave-one-series-out для primary-сравнений (auxiliary)."""
+    rows = []
+    series_ids = sorted(df_panel["series_id"].unique())
+    for leave in series_ids:
+        sub = df_panel[df_panel["series_id"] != leave]
+        for comp, hi, lo in (
+            ("FT_vs_ZS", "MOMENT_large_head_ft", "MOMENT_large_zero_shot"),
+            ("FT_vs_BB", "MOMENT_large_head_ft", bb_method),
+        ):
+            pivot = sub.pivot(index="series_id", columns="method", values=metric)
+            delta = pivot[hi].values - pivot[lo].values
+            row = _paired_row(
+                "panel_8_loo",
+                comp,
+                metric,
+                delta,
+                "auxiliary",
+                alpha,
+                seed + int(leave),
+                holm_p=None,
+            )
+            row["left_out_series_id"] = int(leave)
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def panel_loo_median_deltas(loo_df: pd.DataFrame) -> pd.DataFrame:
+    """Медиана дельт по рядам (из per_series_deltas)."""
+    rows = []
+    for comp in loo_df["comparison"].unique():
+        sub = loo_df[loo_df["comparison"] == comp]
         rows.append(
             {
-                "level": "panel_8",
-                "comparison": comp_name,
-                "metric": metric,
-                "delta": boot["delta"],
-                "ci_low": boot["ci_low"],
-                "ci_high": boot["ci_high"],
-                "p_value": p,
-                "test": "wilcoxon",
-                "n": len(delta),
-                "role": "primary",
+                "comparison": comp,
+                "metric": sub["metric"].iloc[0],
+                "median_delta": float(sub["delta"].median()),
+                "role": "auxiliary",
             }
         )
-        raw_p.append(p)
-
-    holm_p = holm_correction([p if not np.isnan(p) else 1.0 for p in raw_p], alpha)
-    for row, ph in zip(rows, holm_p):
-        row["p_holm"] = ph
-        row["significant_005"] = ph < alpha
-    return rows
+    return pd.DataFrame(rows)
 
 
 def paired_window_bootstrap(
@@ -133,24 +234,11 @@ def paired_window_bootstrap(
     s_a: np.ndarray,
     s_b: np.ndarray,
     window_owners: np.ndarray,
-    dataset_indices: np.ndarray,
-    metric_fn,
+    metric_fn: Callable,
     n_boot: int = 2000,
     seed: int = 42,
 ) -> dict[str, float]:
-    """Стратифицированный бутстрэп по окнам-владельцам для Δ метрики.
-
-    Параметры:
-        y: метки точек теста.
-        s_a, s_b: два score на тесте.
-        window_owners: для каждой точки индекс окна-владельца.
-        dataset_indices: уникальные индексы окон.
-        metric_fn: функция (y_win, s_win) -> scalar metric.
-        n_boot: B.
-        seed: seed.
-    Возвращает:
-        delta, ci_low, ci_high, p_boot.
-    """
+    """Стратифицированный бутстрэп по окнам-владельцам."""
     rng = np.random.default_rng(seed)
     unique_wins = np.unique(window_owners)
     win_labels = []
@@ -183,3 +271,102 @@ def paired_window_bootstrap(
         "ci_high": float(np.quantile(deltas, 0.975)),
         "p_boot": p_boot,
     }
+
+
+def series_198_auxiliary_rows(
+    values: np.ndarray,
+    labels: np.ndarray,
+    splits: dict,
+    test_scores_zs: np.ndarray,
+    test_scores_ft: np.ndarray,
+    test_scores_bb: np.ndarray,
+    test_recon_zs: np.ndarray,
+    test_recon_ft: np.ndarray,
+    test_ds: WindowDataset,
+    alpha: float = 0.05,
+    seed: int = 42,
+) -> list[dict[str, Any]]:
+    """Вспомогательный анализ ряда 198 (техдизайн 7.2)."""
+    test_sl = splits["test"]
+    test_y = labels[test_sl]
+    owners = test_window_owner_indices(test_ds, len(test_y))
+    rows = []
+
+    def ap(y, s):
+        if len(np.unique(y)) < 2:
+            return float("nan")
+        return float(average_precision_score(y, s))
+
+    def roc(y, s):
+        if len(np.unique(y)) < 2:
+            return float("nan")
+        return float(roc_auc_score(y, s))
+
+    for comp, sa, sb in (
+        ("FT_vs_ZS", test_scores_ft, test_scores_zs),
+        ("FT_vs_BB", test_scores_ft, test_scores_bb),
+    ):
+        for metric_name, fn in (("auc_pr", ap), ("auc_roc", roc)):
+            boot = paired_window_bootstrap(test_y, sa, sb, owners, fn, seed=seed)
+            rows.append(
+                {
+                    "level": "series_198",
+                    "comparison": comp,
+                    "metric": metric_name,
+                    "delta": boot["delta"],
+                    "ci_low": boot["ci_low"],
+                    "ci_high": boot["ci_high"],
+                    "p_value": boot["p_boot"],
+                    "test": "bootstrap_windows",
+                    "n": int(len(np.unique(owners))),
+                    "role": "auxiliary",
+                    "p_holm": np.nan,
+                    "significant_005": np.nan,
+                    "significant_raw_005": bool(
+                        boot["p_boot"] < alpha
+                        and _ci_excludes_zero(boot["ci_low"], boot["ci_high"])
+                    ),
+                }
+            )
+
+    test_x = values[test_sl]
+    mse_zs = []
+    mse_ft = []
+    for start in test_ds.starts:
+        s0 = int(start)
+        s1 = min(s0 + test_ds.seq_len, len(test_y))
+        lab = test_y[s0:s1]
+        if np.any(lab > 0):
+            continue
+        seg = slice(s0, s1)
+        mse_zs.append(float(np.mean((test_x[seg] - test_recon_zs[seg]) ** 2)))
+        mse_ft.append(float(np.mean((test_x[seg] - test_recon_ft[seg]) ** 2)))
+    if len(mse_zs) > 1:
+        d_mse = np.array(mse_ft) - np.array(mse_zs)
+        try:
+            p_mse = float(wilcoxon(d_mse, alternative="two-sided").pvalue)
+        except ValueError:
+            p_mse = float("nan")
+        boot_m = bootstrap_mean_delta(d_mse, seed=seed)
+        rows.append(
+            {
+                "level": "series_198",
+                "comparison": "FT_vs_ZS_recon_mse_normal_windows",
+                "metric": "mse",
+                "delta": boot_m["delta"],
+                "ci_low": boot_m["ci_low"],
+                "ci_high": boot_m["ci_high"],
+                "p_value": p_mse,
+                "test": "wilcoxon",
+                "n": len(d_mse),
+                "role": "auxiliary",
+                "p_holm": np.nan,
+                "significant_005": np.nan,
+                "significant_raw_005": bool(
+                    not np.isnan(p_mse)
+                    and p_mse < alpha
+                    and _ci_excludes_zero(boot_m["ci_low"], boot_m["ci_high"])
+                ),
+            }
+        )
+    return rows

@@ -1,0 +1,5 @@
+series_id,comparison,metric,delta,role
+198,FT_vs_ZS,auc_pr,-0.0007367775952334555,auxiliary
+199,FT_vs_ZS,auc_pr,4.030929832736594e-05,auxiliary
+198,FT_vs_BB,auc_pr,-0.02067918195932112,auxiliary
+199,FT_vs_BB,auc_pr,0.0014390445530603323,auxiliary

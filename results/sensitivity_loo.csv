@@ -1,0 +1,7 @@
+level,comparison,metric,delta,ci_low,ci_high,p_value,test,n,role,p_holm,significant_raw_005,significant_005,left_out_series_id
+panel_8_loo,FT_vs_ZS,auc_pr,4.030929832736594e-05,4.030929832736594e-05,4.030929832736594e-05,1.0,wilcoxon,1,auxiliary,,False,,198
+panel_8_loo,FT_vs_BB,auc_pr,0.0014390445530603323,0.0014390445530603323,0.0014390445530603323,1.0,wilcoxon,1,auxiliary,,False,,198
+panel_8_loo,FT_vs_ZS,auc_pr,-0.0007367775952334555,-0.0007367775952334555,-0.0007367775952334555,1.0,wilcoxon,1,auxiliary,,False,,199
+panel_8_loo,FT_vs_BB,auc_pr,-0.02067918195932112,-0.02067918195932112,-0.02067918195932112,1.0,wilcoxon,1,auxiliary,,False,,199
+panel_8_loo,FT_vs_ZS,auc_pr,-0.0003482341484530448,,,,median_per_series,2,auxiliary,,,,-1
+panel_8_loo,FT_vs_BB,auc_pr,-0.009620068703130393,,,,median_per_series,2,auxiliary,,,,-1

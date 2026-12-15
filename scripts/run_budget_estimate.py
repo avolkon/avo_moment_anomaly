@@ -26,6 +26,24 @@ def measure_baselines_seconds() -> float:
     return time.perf_counter() - t0
 
 
+def _measure_interleaved_seconds_cpu() -> float:
+    """Замер interleaved на val 198 (small, CPU)."""
+    import time
+
+    from src.moment_model import load_moment_model
+    from src.moment_interleaved import interleaved_scores_part
+    from src.pipeline_main import prepare_series_context
+    from src.windows import WindowDataset
+    from src.config import STRIDE_EVAL
+
+    ctx = prepare_series_context(198, main_series=True)
+    model = load_moment_model("small", False, "cpu")
+    ds = WindowDataset(ctx["values"], ctx["labels"], ctx["splits"]["val"], STRIDE_EVAL)
+    t0 = time.perf_counter()
+    interleaved_scores_part(model, ds, batch_size=16, device="cpu")
+    return time.perf_counter() - t0
+
+
 def per_point_adj_s() -> float:
     """Секунд adjbestf1 на точку теста (CPU large, momentfm)."""
     return 0.65 / 78767
@@ -54,6 +72,8 @@ def main() -> int:
     max_epochs_panel = 10
 
     rows: list[dict] = []
+    interleaved_cpu = _measure_interleaved_seconds_cpu()
+    interleaved_gpu = interleaved_cpu * 8.0
     protocol_s = t_load + 2 * per_window_infer_gpu * 154
 
     def metrics_block(n_test_points: int, n_methods: int = 3) -> float:
@@ -101,8 +121,27 @@ def main() -> int:
         rows.append({"stage": f"panel_{uid}", "operation": "panel_series_total", "seconds_est": series_s, "n_fit": nf})
 
     rows.append({"stage": "panel_total", "operation": "panel_8", "seconds_est": panel_total})
-    section7_s = 4 * per_window_infer_gpu * n_test + metrics_block(n_test, 2) * 4
-    rows.append({"stage": "extended_section7", "operation": "recon_plus_metrics", "seconds_est": section7_s})
+    section7_s = (
+        4 * per_window_infer_gpu * n_test
+        + 2 * interleaved_gpu * 2
+        + metrics_block(n_test, 2) * 4
+        + 30.0
+    )
+    rows.append(
+        {
+            "stage": "extended_section7",
+            "operation": "recon_plus_metrics_interleaved",
+            "seconds_est": section7_s,
+            "notes": f"interleaved_gpu~{interleaved_gpu:.1f}s×4 passes×2 methods",
+        }
+    )
+    rows.append(
+        {
+            "stage": "statistics_auxiliary",
+            "operation": "series_198_loo_significance",
+            "seconds_est": 90.0,
+        }
+    )
     rows.append({"stage": "statistics", "operation": "wilcoxon_bootstrap", "seconds_est": stats_s})
 
     df = pd.DataFrame(rows)

@@ -1,8 +1,36 @@
 {
-  "status": "ok",
   "tests": [
-    "ucr_load_split",
-    "window_coverage",
-    "metrics_self_check"
+    {
+      "name": "test_ucr_load_and_split",
+      "status": "passed"
+    },
+    {
+      "name": "test_window_coverage",
+      "status": "passed"
+    },
+    {
+      "name": "test_stitch_tutorial_length",
+      "status": "passed"
+    },
+    {
+      "name": "test_section7_selection_on_synthetic_val_scores",
+      "status": "passed"
+    },
+    {
+      "name": "test_protocol_checkpoint_a",
+      "status": "passed"
+    },
+    {
+      "name": "test_protocol_checkpoint_b_equivalence_dev",
+      "status": "passed"
+    },
+    {
+      "name": "test_grid_adj_best_f1_cached_parity",
+      "status": "passed"
+    },
+    {
+      "name": "test_metrics_self_check",
+      "status": "passed"
+    }
   ]
 }

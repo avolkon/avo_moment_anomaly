@@ -34,17 +34,17 @@
   "best_baseline": "B2_isolation_forest",
   "trial_run": false,
   "STAGE_TIMEOUT_S": 1200,
-  "RUN_BUDGET_MIN": 135,
+  "RUN_BUDGET_MIN": 145,
   "moment_commit": "38f7310ad594100747ca2a8357e9c7ca7d323e0e",
   "reductions_applied": [],
-  "session_ceiling_min": 120,
-  "extrapolation_minutes_raw": 102.66051874644388,
-  "extrapolation_seconds": 6159.631124786633,
-  "budget_justification": "Вкл. protocol_checkpoint_ab ~23s GPU; см. run_budget_estimate.csv и Техдизайн A+B.",
-  "config_sha256": "5e2c4eb01170f2f6fd71ce47f03a712c1bf45b5a1a0a2e907050ddcd7bbc0816",
+  "session_ceiling_min": 145,
+  "extrapolation_minutes_raw": 110.49169952881728,
+  "extrapolation_seconds": 6629.501971729037,
+  "budget_justification": "run #8: +interleaved 4×pass×2 methods (≈87.5s GPU/pass на val 198), +aux LOO/series_198 ≈90s; protocol_checkpoint_ab ~23s; T_total≈6629s×1.3→145 мин.",
   "protocol_checkpoint": {
     "check_a_reference": 0.96891,
     "check_a_tolerance": 0.005,
     "check_b": "unit_test_only"
-  }
+  },
+  "config_sha256": "e24c5bb2d886ed740bbc56e8057189700e452b6735f11a15c7c238ff0d34cc64"
 }

@@ -5,21 +5,31 @@ from __future__ import annotations
 
 import json
 import sys
+import traceback
+from pathlib import Path
 
 import numpy as np
 
-from pathlib import Path
-
 _ROOT = Path(__file__).resolve().parents[1]
-import sys
-
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
+
 from src.config import RESULTS_DIR, SEQ_LEN
 from src.metrics import metrics_self_check
 from src.preprocess import fit_scaler, transform_series
 from src.ucr import load_ucr_series, make_splits
 from src.windows import WindowDataset, stitch_window_predictions, window_starts
+
+TEST_CASES = [
+    "test_ucr_load_and_split",
+    "test_window_coverage",
+    "test_stitch_tutorial_length",
+    "test_section7_selection_on_synthetic_val_scores",
+    "test_protocol_checkpoint_a",
+    "test_protocol_checkpoint_b_equivalence_dev",
+    "test_grid_adj_best_f1_cached_parity",
+    "test_metrics_self_check",
+]
 
 
 def test_ucr_load_and_split() -> None:
@@ -49,19 +59,43 @@ def test_window_coverage() -> None:
         e_loc = min(s_loc + SEQ_LEN, length)
         cnt[s_loc:e_loc] += 1
     assert np.all(cnt > 0), f"Непокрытые точки: {(cnt == 0).sum()}"
-    assert (s.labels[splits["test"]] > 0).any() or ds[0][2].sum() >= 0
 
 
 def test_stitch_tutorial_length() -> None:
-    """Проверяет формулу склейки MOMENT на длине теста 198."""
+    """Проверяет формулу склейки на длине теста 198."""
     length = 78767
     n_win = length // 512 + 1
     windows = np.arange(n_win * 512, dtype=np.float64).reshape(n_win, 512)
     out = stitch_window_predictions(windows, length)
     assert len(out) == length
-    n_unique = 512 - n_win * 512 + length
-    prefix = 512 * (length // 512)
-    assert len(out) == prefix + n_unique
+
+
+def test_section7_selection_on_synthetic_val_scores() -> None:
+    """Выбор score×порог требует score на val со вставкой (не на чистом ряду)."""
+    from src.extended_compare import SCORE_KINDS, select_best_score_threshold_val
+    from src.scores import threshold_from_val
+    from sklearn.metrics import f1_score
+
+    n = 2000
+    val_y_syn = np.zeros(n, dtype=np.int64)
+    val_y_syn[500:510] = 1
+    kinds = [k for k in SCORE_KINDS if k != "interleaved"]
+    scores_clean = {k: np.full(n, 0.5, dtype=np.float64) for k in kinds}
+    scores_syn = {k: np.full(n, 0.5, dtype=np.float64) for k in kinds}
+    scores_syn["se"][500:510] = 50.0
+
+    def best_f1(scores_map: dict) -> tuple[float, str]:
+        kind, rule = select_best_score_threshold_val(val_y_syn, scores_map)
+        s = scores_map[kind]
+        pred = (s >= threshold_from_val(s, rule)).astype(np.int64)
+        return float(f1_score(val_y_syn, pred, zero_division=0)), kind
+
+    f1_clean, kind_clean = best_f1(scores_clean)
+    f1_syn, kind_syn = best_f1(scores_syn)
+    assert kind_syn == "se"
+    assert f1_syn > 0.5
+    assert f1_clean < 0.2
+    assert f1_syn > f1_clean + 0.3
 
 
 def test_protocol_checkpoint_a() -> None:
@@ -94,9 +128,7 @@ def test_protocol_checkpoint_b_equivalence_dev() -> None:
 
 
 def test_grid_adj_best_f1_cached_parity() -> None:
-    """Кэш adjbestf1 в grid даёт те же значения, что полный evaluate_scores."""
-    import numpy as np
-
+    """Кэш adjbestf1 в grid даёт те же значения."""
     from src.extended_compare import grid_extended_rows
     from src.metrics import evaluate_scores
 
@@ -118,32 +150,35 @@ def test_grid_adj_best_f1_cached_parity() -> None:
 
 
 def test_metrics_self_check() -> None:
-    """Запускает самопроверку метрик (требует momentfm)."""
-    try:
-        checks = metrics_self_check()
-    except ImportError as exc:
-        print(f"SKIP metrics_self_check: {exc}")
-        return
+    """Самопроверка метрик momentfm."""
+    checks = metrics_self_check()
     failed = [k for k, v in checks.items() if not v]
     assert not failed, f"Провалены проверки: {failed}"
 
 
 def main() -> int:
-    """Точка входа."""
-    test_ucr_load_and_split()
-    test_window_coverage()
-    test_stitch_tutorial_length()
-    test_protocol_checkpoint_a()
-    test_protocol_checkpoint_b_equivalence_dev()
-    test_grid_adj_best_f1_cached_parity()
-    test_metrics_self_check()
-    out = {
-        "status": "ok",
-        "tests": ["ucr_load_split", "window_coverage", "metrics_self_check"],
-    }
+    """Точка входа: все тесты и unit_tests.json."""
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    records = []
+    for name in TEST_CASES:
+        fn = globals()[name]
+        try:
+            fn()
+            records.append({"name": name, "status": "passed"})
+        except Exception as exc:
+            records.append(
+                {
+                    "name": name,
+                    "status": "failed",
+                    "error": str(exc),
+                    "traceback": traceback.format_exc(),
+                }
+            )
+            with open(RESULTS_DIR / "unit_tests.json", "w", encoding="utf-8") as fh:
+                json.dump({"tests": records}, fh, indent=2, ensure_ascii=False)
+            raise
     with open(RESULTS_DIR / "unit_tests.json", "w", encoding="utf-8") as fh:
-        json.dump(out, fh, indent=2)
+        json.dump({"tests": records}, fh, indent=2, ensure_ascii=False)
     print("Все юнит-проверки пройдены")
     return 0
 
