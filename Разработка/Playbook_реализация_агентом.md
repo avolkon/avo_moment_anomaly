@@ -89,12 +89,11 @@ avo_moment_anomaly/
 2. §6–§7: `WindowDataset` + `stitch_scores` + `evaluate_scores` с самопроверкой.
 3. §9 в минимальном виде: zero-shot large на тесте 198 → adjusted best F1.
 
-**Контрольные точки протокола (до основного прогона, жёсткий стоп при провале):** см. `Разработка/Протокол_склейка_и_контрольная_точка.md`, `src/protocol_checkpoint.py`, `results/protocol_checkpoint.csv`.
+**Контрольная точка A (жёсткий стоп):** `src/protocol_checkpoint.py`, `results/protocol_checkpoint.csv`. Наш pipeline, MOMENT-large ZS на `.out` (загрузка `header=0` как в `AnomalyDetectionDataset`), **|adj_best_f1 − 0.968910| ≤ 0.005**. Эталон — константа из ноутбука MOMENT, без копирования его кода в pipeline. Информационно логируется adj_best_f1 на UCR txt.
 
-- **A:** наш pipeline, MOMENT-large ZS на `.out` серии 198 как в `AnomalyDetectionDataset` (`read_csv` с `header=0`): **|adj_best_f1 − 0.968910| ≤ 0.005** (≥ 0.9639).
-- **B:** на UCR txt (split сдачи): наш pipeline и код туториала → один **adj_best_f1** с точностью **1e-6**.
+**Checkpoint B** (pipeline ≡ reference replica на txt, 1e-6) — **только unit-тест**, `tests/reference_tutorial_replica.py`. В итоговом ноутбуке **нет** кода туториала.
 
-Основные эксперименты — только txt. Дефект загрузчика туториала (потеря строки, 826 vs 827 меток) описан в протоколе, не смягчает порог A.
+Основные эксперименты — только txt.
 
 ---
 
@@ -217,7 +216,7 @@ model_ft.init()
 | Данные | sha256 совпали; asserts меток и split прошли |
 | Окна | Каждая точка теста покрыта; формы тензоров по контракту |
 | Метрики | Самопроверка: идеальный score → AUC = 1; случайный → AUC ≈ 0.5 |
-| Протокол A+B | `protocol_checkpoint.csv`, оба passed; A: adj_best_f1 на buggy .out ≥ 0.9639 относительно 0.968910 |
+| Протокол A | `protocol_checkpoint.csv`, check=A passed; B — unit-тесты |
 | Файнтюнинг | Обучается только голова; чекпоинт существует; val-MSE FT ≤ ZS ожидается, но превышение при корректной реализации (голова, loss) фиксируется как результат |
 | Утечки | Функции выбора порога/параметров/BB не получают тестовых меток |
 | Бюджет | Пробный замер выполнен до полного прогона; `results/trial_timing.csv` с фактическим железом; лимит и пределы эпох/панели обоснованы цифрами замера и записаны в `CONFIG` |
@@ -260,7 +259,7 @@ model_ft.init()
 
 - [ ] Прочитаны ТЗ, критерии, техдизайн, харнесс
 - [ ] Данные сверены по sha256
-- [ ] Контрольные точки A и B пройдены (`results/protocol_checkpoint.csv`)
+- [ ] Checkpoint A пройден (`results/protocol_checkpoint.csv`); B — unit-тесты
 - [ ] B0–B2, ZS, FT в одной таблице
 - [ ] Кривые обучения и чекпоинт
 - [ ] Лучший бейзлайн BB выбран по val до теста

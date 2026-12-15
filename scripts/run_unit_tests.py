@@ -19,7 +19,7 @@ from src.config import RESULTS_DIR, SEQ_LEN
 from src.metrics import metrics_self_check
 from src.preprocess import fit_scaler, transform_series
 from src.ucr import load_ucr_series, make_splits
-from src.windows import WindowDataset, stitch_moment_tutorial, window_starts
+from src.windows import WindowDataset, stitch_window_predictions, window_starts
 
 
 def test_ucr_load_and_split() -> None:
@@ -57,23 +57,40 @@ def test_stitch_tutorial_length() -> None:
     length = 78767
     n_win = length // 512 + 1
     windows = np.arange(n_win * 512, dtype=np.float64).reshape(n_win, 512)
-    out = stitch_moment_tutorial(windows, length)
+    out = stitch_window_predictions(windows, length)
     assert len(out) == length
     n_unique = 512 - n_win * 512 + length
     prefix = 512 * (length // 512)
     assert len(out) == prefix + n_unique
 
 
-def test_protocol_checkpoints_ab() -> None:
-    """Контрольные точки A и B на CPU large."""
+def test_protocol_checkpoint_a() -> None:
+    """Checkpoint A на CPU large."""
     from src.protocol_checkpoint import run_protocol_checkpoints
 
     df = run_protocol_checkpoints("large", "cpu", batch_size=32, seed=42)
-    a = df[df["source"] == "our_pipeline_moment_out_header0"].iloc[0]
-    d = df[df["source"] == "delta_ours_minus_tutorial_code"].iloc[0]
+    a = df[df["check"] == "A"].iloc[0]
     assert bool(a["passed"])
-    assert bool(d["passed"])
     assert abs(float(a["value"]) - 0.968910) <= 0.005
+
+
+def test_protocol_checkpoint_b_equivalence_dev() -> None:
+    """Checkpoint B: наш pipeline ≡ reference replica (только dev-тест)."""
+    from src.moment_model import load_moment_model
+    from src.pipeline_main import prepare_series_context
+    from src.protocol_checkpoint import pipeline_zero_shot_adj_best_f1
+    from tests.reference_tutorial_replica import reference_adj_best_f1_on_test
+
+    ctx = prepare_series_context(198, main_series=True)
+    model = load_moment_model("large", False, "cpu")
+    sl = ctx["splits"]["test"]
+    ours = pipeline_zero_shot_adj_best_f1(
+        ctx["values"], ctx["labels"], sl, model, "cpu", 32
+    )
+    ref = reference_adj_best_f1_on_test(
+        ctx["values"][sl], ctx["labels"][sl], model, "cpu"
+    )
+    assert abs(ours - ref) < 1e-6
 
 
 def test_grid_adj_best_f1_cached_parity() -> None:
@@ -116,7 +133,8 @@ def main() -> int:
     test_ucr_load_and_split()
     test_window_coverage()
     test_stitch_tutorial_length()
-    test_protocol_checkpoints_ab()
+    test_protocol_checkpoint_a()
+    test_protocol_checkpoint_b_equivalence_dev()
     test_grid_adj_best_f1_cached_parity()
     test_metrics_self_check()
     out = {

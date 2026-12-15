@@ -20,7 +20,7 @@ from src.config import (
 )
 from src.scores import score_from_recon
 from src.timing import timed
-from src.windows import WindowDataset, stitch_moment_tutorial
+from src.windows import WindowDataset, stitch_window_predictions
 
 
 class MomentModelCache:
@@ -145,9 +145,9 @@ def reconstruct_part(
                 recon_windows.append(rec[i, 0, :])
 
     length = dataset.length_part
-    with timed("moment_stitch_tutorial", n_windows=len(recon_windows), length_part=length):
+    with timed("moment_stitch_windows", n_windows=len(recon_windows), length_part=length):
         windows_arr = np.stack(recon_windows, axis=0)
-        return stitch_moment_tutorial(windows_arr, length, seq_len=dataset.seq_len)
+        return stitch_window_predictions(windows_arr, length, seq_len=dataset.seq_len)
 
 
 def moment_scores_for_splits(

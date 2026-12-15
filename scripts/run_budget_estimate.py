@@ -106,7 +106,7 @@ def main() -> int:
     rows.append({"stage": "statistics", "operation": "wilcoxon_bootstrap", "seconds_est": stats_s})
 
     df = pd.DataFrame(rows)
-    total_s = float(df["seconds_est"].sum())
+    total_s = float(df[~df["stage"].isin(["panel_total"])]["seconds_est"].sum())
     df.loc[len(df)] = {"stage": "TOTAL", "operation": "sum", "seconds_est": total_s}
     df.to_csv(RESULTS_DIR / "run_budget_estimate.csv", index=False)
     summary = {

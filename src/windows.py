@@ -100,11 +100,11 @@ class WindowDataset(Dataset):
         return x, input_mask, lab, global_start
 
 
-def stitch_moment_tutorial(windows: np.ndarray, length: int, seq_len: int = SEQ_LEN) -> np.ndarray:
-    """Склеивает окна как в туториале anomaly_detection.ipynb (без усреднения).
+def stitch_window_predictions(windows: np.ndarray, length: int, seq_len: int = SEQ_LEN) -> np.ndarray:
+    """Склеивает предсказания окон при stride=seq_len (хвост последнего окна, без усреднения).
 
-    Берёт первые length//seq_len окон без перекрытия и хвост длиной
-    n_unique из последнего окна; перекрывающиеся позиции не усредняются.
+    Берёт первые length//seq_len блоков по seq_len и хвост длиной n_unique
+    из последнего окна (перекрытия не усредняются).
 
     Параметры:
         windows: массив [N, seq_len] в порядке индексов датасета.

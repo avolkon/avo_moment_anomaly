@@ -1,7 +1,7 @@
 stage,operation,seconds_est,notes,n_fit
 protocol_checkpoint_ab,zs_infer_out_and_txt,23.111368885057473,load + 2× test-198 infer large,
 moment_model_cache_init,moment_model_cache_init,37.03987,,
-baselines_main,baselines,4.507751478000136,,
+baselines_main,baselines,4.143094831200505,,
 moment_zs_main,infer_val_test,2.593862,,
 moment_zs_main,metrics,0.0012708367717445123,,
 moment_ft_main,finetune_epochs_train_valrecon,949.472175862069,63.30s/epoch GPU trial-scaled,
@@ -18,4 +18,4 @@ panel_163,panel_series_total,633.0907471902538,,60.0
 panel_total,panel_8,5086.481315070474,,
 extended_section7,recon_plus_metrics,9.193034464288898,,
 statistics,wilcoxon_bootstrap,45.0,,
-TOTAL,sum,11246.477096503908,,
+TOTAL,sum,6159.631124786633,,
