@@ -25,6 +25,9 @@ TEST_CASES = [
     "test_window_coverage",
     "test_stitch_tutorial_length",
     "test_section7_selection_on_synthetic_val_scores",
+    "test_upsample_repeat_non_multiple_length",
+    "test_auxiliary_scores_match_test_length",
+    "test_overlap_stride128_truncated_series_198",
     "test_out_txt_values_identical",
     "test_protocol_checkpoint_out_header_none_equivalence",
     "test_protocol_checkpoint_b_equivalence_dev",
@@ -97,6 +100,64 @@ def test_section7_selection_on_synthetic_val_scores() -> None:
     assert f1_syn > 0.5
     assert f1_clean < 0.2
     assert f1_syn > f1_clean + 0.3
+
+
+def test_upsample_repeat_non_multiple_length() -> None:
+    """upsample_repeat дополняет хвост при 128767 % 10 != 0."""
+    from src.section7_auxiliary import upsample_repeat
+
+    target = 78767
+    se_ds = np.arange(7876, dtype=np.float64)
+    up = upsample_repeat(se_ds, 10, target)
+    assert len(up) == target
+    assert up[-1] == up[78759]
+
+
+def test_auxiliary_scores_match_test_length() -> None:
+    """Вспомогательные преобразования score сохраняют длину test."""
+    from src.section7_auxiliary import (
+        _rolling_smooth,
+        align_scores_to_length,
+        causal_mad_normalize,
+        downsample_block,
+        upsample_repeat,
+    )
+
+    test_len = 78767
+    test_y = np.zeros(test_len, dtype=np.int64)
+    scores = np.random.default_rng(0).random(test_len)
+    assert len(_rolling_smooth(scores, 64)) == test_len
+    assert len(causal_mad_normalize(scores, 512)) == test_len
+    te_ds, _ = downsample_block(scores, test_y, 10)
+    up = upsample_repeat(te_ds, 10, test_len)
+    assert len(up) == test_len
+    short = np.random.default_rng(1).random(test_len - 7)
+    aligned = align_scores_to_length(short, test_len)
+    assert len(aligned) == test_len
+
+
+def test_overlap_stride128_truncated_series_198() -> None:
+    """E2E: overlap stride 128 на урезанном ряде 198 (длина не кратна 10)."""
+    from src.moment_model import load_moment_model
+    from src.pipeline_main import prepare_series_context
+    from src.section7_auxiliary import overlap_median_recon_scores, upsample_repeat
+    from src.section7_auxiliary import downsample_block
+
+    n_total = 128765
+    ctx = prepare_series_context(198, main_series=True)
+    values = ctx["values"][:n_total]
+    labels = ctx["labels"][:n_total]
+    test_sl = slice(ctx["splits"]["test"].start, n_total)
+    test_y = labels[test_sl]
+    model = load_moment_model("small", False, "cpu")
+    scores = overlap_median_recon_scores(
+        model, values, labels, test_sl, 128, "cpu", batch_size=16
+    )
+    assert len(scores) == len(test_y)
+    te_ds, _ = downsample_block(values[test_sl], test_y, 10)
+    se_ds = np.linspace(0, 1, len(te_ds))
+    se_up = upsample_repeat(se_ds, 10, len(test_y))
+    assert len(se_up) == len(test_y)
 
 
 def test_out_txt_values_identical() -> None:

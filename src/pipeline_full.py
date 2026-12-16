@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -12,7 +15,12 @@ import pandas as pd
 import torch
 
 from src.baselines import evaluate_baseline_on_test, select_best_baseline
-from src.config import RESULTS_DIR, STRIDE_EVAL, STRIDE_FIT, verify_config_sha256
+from src.config import PROJECT_ROOT, RESULTS_DIR, STRIDE_EVAL, STRIDE_FIT, verify_config_sha256
+from src.run_artifacts import (
+    clear_results_dir,
+    update_run_budget_summary_actual,
+    write_run_manifest,
+)
 from src.section7 import run_extended_section7
 from src.metrics import evaluate_scores
 from src.moment_model import (
@@ -112,6 +120,17 @@ def run_full_pipeline(
     dry_run: bool = False,
 ) -> dict[str, pd.DataFrame]:
     """Полный прогон с сохранением артефактов в results/."""
+    run_start_perf = time.perf_counter()
+    run_start_utc = datetime.now(timezone.utc).isoformat()
+
+    out_dir = RESULTS_DIR / "dry_run" if dry_run else RESULTS_DIR
+    artifact_dir = out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if not dry_run:
+        clear_results_dir(RESULTS_DIR)
+        script = PROJECT_ROOT / "scripts" / "run_unit_tests.py"
+        subprocess.run([sys.executable, str(script)], cwd=PROJECT_ROOT, check=True)
+
     control_randomness(config["seed"])
     sha = verify_config_sha256(config)
     print("config_sha256 (start):", sha)
@@ -130,7 +149,6 @@ def run_full_pipeline(
     batch_inf = int(config.get("inference_batch_size", 32))
     batch_ft = int(config.get("finetune_batch_size", 16))
 
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     with timed("protocol_checkpoint_ab"):
         df_proto = run_protocol_checkpoints(
             model_size="small" if dry_run else model_size,
@@ -201,7 +219,7 @@ def run_full_pipeline(
         FTConfig(max_epochs=max_epochs_main, batch_size=batch_ft, patience=3),
         device=device,
     )
-    pd.DataFrame(ft_res.history).to_csv(RESULTS_DIR / "ft_history.csv", index=False)
+    pd.DataFrame(ft_res.history).to_csv(artifact_dir / "ft_history.csv", index=False)
     m_ft = _moment_metrics(
         model_ft, values, labels, splits, series.anomaly,
         batch_inf, device, dry_run, "MOMENT_large_head_ft",
@@ -210,7 +228,7 @@ def run_full_pipeline(
     timing_rows.append({"stage": "moment_ft_main", "seconds": time.perf_counter() - t0})
 
     df_main = pd.DataFrame(metrics_main_rows)
-    df_main.to_csv(RESULTS_DIR / "metrics_main.csv", index=False)
+    df_main.to_csv(artifact_dir / "metrics_main.csv", index=False)
 
     panel_rows: list[dict[str, Any]] = []
     for uid in panel_ids:
@@ -252,7 +270,7 @@ def run_full_pipeline(
         timing_rows.append({"stage": f"panel_{uid}", "seconds": time.perf_counter() - t_series})
 
     df_panel = pd.DataFrame(panel_rows)
-    df_panel.to_csv(RESULTS_DIR / "metrics_panel.csv", index=False)
+    df_panel.to_csv(artifact_dir / "metrics_panel.csv", index=False)
 
     sig_rows = panel_paired_tests(df_panel, metric="auc_pr", bb_method=bb)
     for aux_metric in ("auc_roc", "adj_best_f1"):
@@ -267,7 +285,7 @@ def run_full_pipeline(
         )
 
     per_series = panel_per_series_deltas(df_panel, bb, metric="auc_pr")
-    per_series.to_csv(RESULTS_DIR / "per_series_deltas.csv", index=False)
+    per_series.to_csv(artifact_dir / "per_series_deltas.csv", index=False)
     loo_df = panel_leave_one_out(df_panel, bb, metric="auc_pr")
     median_rows = []
     for comp in per_series["comparison"].unique():
@@ -288,7 +306,7 @@ def run_full_pipeline(
             }
         )
     loo_out = pd.concat([loo_df, pd.DataFrame(median_rows)], ignore_index=True)
-    loo_out.to_csv(RESULTS_DIR / "sensitivity_loo.csv", index=False)
+    loo_out.to_csv(artifact_dir / "sensitivity_loo.csv", index=False)
 
     if not dry_run:
         test_sl = splits["test"]
@@ -316,7 +334,7 @@ def run_full_pipeline(
         )
 
     df_sig = pd.DataFrame(sig_rows)
-    df_sig.to_csv(RESULTS_DIR / "significance.csv", index=False)
+    df_sig.to_csv(artifact_dir / "significance.csv", index=False)
 
     def eval_fn(y, s, tau, adj_best_f1_value=None):
         return evaluate_scores(
@@ -348,17 +366,17 @@ def run_full_pipeline(
             eval_fn,
         )
     df_ext = pd.DataFrame(ext_rows)
-    df_ext.to_csv(RESULTS_DIR / "extended_score_threshold.csv", index=False)
+    df_ext.to_csv(artifact_dir / "extended_score_threshold.csv", index=False)
     if selected_rows:
         pd.DataFrame(selected_rows).to_csv(
-            RESULTS_DIR / "extended_selected.csv", index=False
+            artifact_dir / "extended_selected.csv", index=False
         )
     timing_rows.append({"stage": "extended_section7", "seconds": time.perf_counter() - t0})
 
     t0 = time.perf_counter()
-    from src.section7_auxiliary import run_section7_auxiliary, save_section7_auxiliary_csv
+    from src.section7_auxiliary import run_section7_auxiliary
 
-    wp_df, ext_aux_df = run_section7_auxiliary(
+    aux_res = run_section7_auxiliary(
         values,
         labels,
         splits,
@@ -370,21 +388,57 @@ def run_full_pipeline(
         config,
         panel_ids,
         eval_fn,
+        results_dir=artifact_dir,
         dry_run=dry_run,
     )
-    save_section7_auxiliary_csv(wp_df, ext_aux_df, RESULTS_DIR)
+    wp_df = aux_res["working"]
+    if aux_res.get("failed_groups"):
+        print(
+            "section7_auxiliary FAILED (см. aux_errors.json):",
+            ", ".join(aux_res["failed_groups"]),
+        )
     timing_rows.append({"stage": "section7_auxiliary", "seconds": time.perf_counter() - t0})
 
-    ops_path = RESULTS_DIR / "full_run_timing_ops.csv"
+    actual_total = time.perf_counter() - run_start_perf
+    run_end_utc = datetime.now(timezone.utc).isoformat()
+
+    ops_path = artifact_dir / "full_run_timing_ops.csv"
     flush_append(ops_path)
     df_stages = pd.DataFrame(timing_rows)
     df_stages["operation"] = "stage_total"
+    df_stages["actual_seconds"] = df_stages["seconds"]
+    df_stages["record_type"] = "actual"
     df_ops = pd.read_csv(ops_path) if ops_path.exists() else pd.DataFrame()
+    if not df_ops.empty:
+        df_ops["actual_seconds"] = df_ops.get("seconds", df_ops.get("actual_seconds"))
+        df_ops["record_type"] = "actual"
     df_timing = pd.concat([df_stages, df_ops], ignore_index=True, sort=False)
-    df_timing.to_csv(RESULTS_DIR / "full_run_timing.csv", index=False)
+    df_timing["run_start_utc"] = run_start_utc
+    df_timing["run_end_utc"] = run_end_utc
+    df_timing.to_csv(artifact_dir / "full_run_timing.csv", index=False)
+
+    estimate_seconds = None
+    budget_path = RESULTS_DIR / "run_budget_summary.json"
+    if budget_path.exists():
+        estimate_seconds = float(json.loads(budget_path.read_text()).get("total_seconds", 0))
+    update_run_budget_summary_actual(
+        actual_total,
+        run_start_utc,
+        run_end_utc,
+        estimate_seconds=estimate_seconds,
+        results_dir=artifact_dir,
+    )
 
     sha_end = verify_config_sha256(config)
     print("config_sha256 (end):", sha_end)
+    if not dry_run:
+        write_run_manifest(
+            sha_end,
+            run_start_utc,
+            run_end_utc,
+            aux_failed_groups=aux_res.get("failed_groups"),
+            results_dir=RESULTS_DIR,
+        )
 
     return {
         "metrics_main": df_main,

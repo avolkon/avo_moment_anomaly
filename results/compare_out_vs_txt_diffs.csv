@@ -1,4 +1,0 @@
-compare,n_test_a,n_test_b,row_offset_moment_bug_vs_txt,max_abs_value_diff,mean_abs_value_diff,n_label_mismatches,anomaly_start_a,anomaly_start_b,anomaly_end_a,anomaly_end_b,n_anomaly_a,n_anomaly_b,scaler_mean_a,scaler_mean_b,first_raw_a,first_raw_b
-moment_out_read_csv_header0_vs_ucr_txt_scaler_50k,78766,78767,-1,0.7777020076860012,0.04531866068736166,1,74158,74158,74983,74984,826,827,4148.52744,4148.53152,4384.0,4376.0
-moment_out_read_csv_header0_vs_moment_out_header_none,78766,78767,-1,0.7777020076860012,0.04531866068736166,2,74158,74159,74983,74984,826,826,4148.52744,4148.53152,4384.0,4376.0
-moment_out_header_none_vs_ucr_txt_scaler_50k,78767,78767,0,0.0,0.0,1,74159,74158,74984,74984,826,827,4148.53152,4148.53152,4376.0,4376.0

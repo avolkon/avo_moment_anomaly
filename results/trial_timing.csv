@@ -1,5 +1,0 @@
-stage,series_id,seconds,device,model_size,n_val_windows,n_test_windows,n_fit_windows
-load_weights,198,18.519935,cuda,large,,,
-zero_shot_infer_198,198,2.593862,,,20,154,
-finetune_1_epoch_198,198,25.483225,,,,,310
-zero_shot_infer_shortest_panel,152,0.569031,,,,41,

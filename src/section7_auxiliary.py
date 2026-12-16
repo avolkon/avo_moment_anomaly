@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Callable, Dict, List
 
 import numpy as np
@@ -53,9 +54,54 @@ def downsample_block(
 
 
 def upsample_repeat(x: np.ndarray, factor: int, target_len: int) -> np.ndarray:
-    """Разворачивает ряд повтором до target_len."""
+    """Разворачивает ряд повтором; хвост дополняется последним значением до target_len."""
+    x = np.asarray(x, dtype=np.float64).reshape(-1)
+    if factor < 1:
+        raise ValueError("factor должен быть >= 1")
+    if target_len < 0:
+        raise ValueError("target_len должен быть >= 0")
+    if target_len == 0:
+        return np.zeros(0, dtype=np.float64)
+    if len(x) == 0:
+        return np.zeros(target_len, dtype=np.float64)
     rep = np.repeat(x, factor)
-    return rep[:target_len]
+    if len(rep) < target_len:
+        tail = np.full(target_len - len(rep), rep[-1], dtype=np.float64)
+        rep = np.concatenate([rep, tail])
+    elif len(rep) > target_len:
+        rep = rep[:target_len]
+    assert len(rep) == target_len, f"upsample_repeat: {len(rep)} != {target_len}"
+    return rep
+
+
+def align_scores_to_length(
+    scores: np.ndarray,
+    target_len: int,
+    fill: str = "last",
+) -> np.ndarray:
+    """Приводит score к длине меток (обрезка или дополнение хвоста)."""
+    s = np.asarray(scores, dtype=np.float64).reshape(-1)
+    if len(s) == target_len:
+        return s
+    if len(s) > target_len:
+        return s[:target_len].copy()
+    if fill == "last":
+        pad_val = float(s[-1]) if len(s) else 0.0
+    elif fill == "zero":
+        pad_val = 0.0
+    else:
+        raise ValueError(f"unknown fill={fill}")
+    out = np.concatenate([s, np.full(target_len - len(s), pad_val, dtype=np.float64)])
+    assert len(out) == target_len
+    return out
+
+
+def assert_scores_match_labels(scores: np.ndarray, labels: np.ndarray) -> None:
+    """Проверка длины score и меток."""
+    if len(scores) != len(labels):
+        raise ValueError(
+            f"score and label must have the same length: {len(scores)} vs {len(labels)}"
+        )
 
 
 def discord_scores(
@@ -125,7 +171,10 @@ def overlap_median_recon_scores(
                 recon_windows.append(rec[i, 0, :])
     windows_arr = np.stack(recon_windows, axis=0)
     stitched = stitch_scores(windows_arr, ds.starts, length)
-    return score_from_recon(x, stitched, kind="se")
+    assert len(stitched) == length
+    se = score_from_recon(x, stitched, kind="se")
+    assert len(se) == length
+    return se
 
 
 def adj_best_f1_random_median(
@@ -162,6 +211,36 @@ def _aux_row(
     return row
 
 
+def _write_group_csv(results_dir, group: str, rows: list[dict]) -> None:
+    from pathlib import Path
+
+    import pandas as pd
+
+    Path(results_dir).mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows).to_csv(Path(results_dir) / f"extended_{group}.csv", index=False)
+
+
+def _log_aux_error(
+    results_dir,
+    errors: list[dict],
+    group: str,
+    exc: BaseException,
+) -> None:
+    import json
+    import traceback
+    from pathlib import Path
+
+    err = {
+        "group": group,
+        "error": str(exc),
+        "traceback": traceback.format_exc(),
+    }
+    errors.append(err)
+    path = Path(results_dir) / "aux_errors.json"
+    payload = {"errors": errors, "failed_groups": sorted({e["group"] for e in errors})}
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
 def run_section7_auxiliary(
     values: np.ndarray,
     labels: np.ndarray,
@@ -174,8 +253,9 @@ def run_section7_auxiliary(
     config: dict,
     panel_series_ids: list[int],
     evaluate_fn: Callable,
+    results_dir,
     dry_run: bool = False,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
+) -> dict:
     """Считает вспомогательные варианты раздела 7 и working_point."""
     import pandas as pd
 
@@ -210,13 +290,31 @@ def run_section7_auxiliary(
         "overlap_stride128": [],
     }
 
+    errors: list[dict] = []
+    failed_groups: list[str] = []
+
     if dry_run:
-        wp = pd.DataFrame([{"variant": "dry_run", "role": "auxiliary"}])
-        ext = pd.DataFrame([{"variant": "dry_run", "role": "auxiliary"}])
-        return wp, ext
+        finalize_auxiliary_outputs(working, extended, results_dir)
+        return {
+            "working": pd.DataFrame(working),
+            "extended": pd.DataFrame(),
+            "failed_groups": failed_groups,
+            "errors": errors,
+        }
 
     val_ds = WindowDataset(values, labels, val_sl, STRIDE_EVAL)
     test_ds = WindowDataset(values, labels, test_sl, STRIDE_EVAL)
+
+    def safe_group(group: str, fn: Callable[[], None]) -> None:
+        try:
+            fn()
+            _write_group_csv(results_dir, group, extended[group])
+        except Exception as exc:
+            failed_groups.append(group)
+            _log_aux_error(results_dir, errors, group, exc)
+            print(f"section7_auxiliary FAILED group={group}: {exc}")
+
+    base_by_method: dict[str, dict] = {}
 
     for method_tag, model in (
         ("MOMENT_large_zero_shot", model_zs),
@@ -227,55 +325,16 @@ def run_section7_auxiliary(
         val_se = score_from_recon(values[val_sl], val_recon, "se")
         test_se = score_from_recon(values[test_sl], test_recon, "se")
         tau = threshold_from_val(val_se, "max")
+        assert_scores_match_labels(test_se, test_y)
         base_m = evaluate_fn(test_y, test_se, tau)
-
-        # 1) smooth by estimated period
-        sm_w = max(3, period)
-        test_sm = _rolling_smooth(test_se, sm_w)
-        tau_sm = threshold_from_val(_rolling_smooth(val_se, sm_w), "max")
-        m_sm = evaluate_fn(test_y, test_sm, tau_sm)
-        extended["period_smooth"].append(
-            _aux_row("acf_period_smooth", method_tag, m_sm, tau_sm, {"smooth_window": sm_w, "period": period})
-        )
-
-        # 2) MAD normalization + k grid on val syn
-        val_mad = causal_mad_normalize(val_se, mad_w)
-        test_mad = causal_mad_normalize(test_se, mad_w)
-        values_syn_val_se = score_from_recon(
-            values_syn[val_sl],
-            reconstruct_part(
-                model,
-                WindowDataset(values_syn, labels, val_sl, STRIDE_EVAL),
-                batch_size=batch_size,
-                device=device,
-            ),
-            "se",
-        )
-        syn_mad = causal_mad_normalize(values_syn_val_se, mad_w)
-        best_k, best_f1 = k_grid[0], -1.0
-        for k in k_grid:
-            pred = (syn_mad >= k).astype(np.int64)
-            f1 = f1_score(val_y_syn, pred, zero_division=0)
-            if f1 > best_f1:
-                best_f1, best_k = f1, k
-        tau_m = float(best_k)
-        m_mad = evaluate_fn(test_y, test_mad, tau_m)
-        extended["mad_norm"].append(
-            _aux_row(
-                "mad_causal",
-                method_tag,
-                m_mad,
-                tau_m,
-                {"mad_window": mad_w, "mad_k": best_k, "mad_k_grid": k_grid},
-            )
-        )
-
-        # 3) event metrics
-        ev = event_precision_recall_f1(test_y, test_se, tau)
-        m_ev = {**base_m, **ev}
-        extended["event_prf1"].append(_aux_row("event_prf1", method_tag, m_ev, tau))
-
-        # 4) top-1 / ucr_hit as working metric
+        base_by_method[method_tag] = {
+            "model": model,
+            "val_se": val_se,
+            "test_se": test_se,
+            "tau": tau,
+            "base_m": base_m,
+        }
+        working.append(_aux_row("primary_se_valmax_ref", method_tag, base_m, tau))
         working.append(
             _aux_row(
                 "top1_argmax_pm100",
@@ -289,171 +348,250 @@ def run_section7_auxiliary(
             )
         )
 
-        # 5) random adj baseline
-        adj_rand = adj_best_f1_random_median(test_y, n_rand, seed)
-        extended["adj_random"].append(
-            {
-                "variant": "adj_best_f1_random_median",
-                "method": method_tag,
-                "role": "auxiliary",
-                "adj_best_f1_random_median": adj_rand,
-                "n_seeds": n_rand,
-                "adj_best_f1": base_m["adj_best_f1"],
-            }
-        )
+    def _group_period_smooth() -> None:
+        sm_w = max(3, period)
+        for method_tag, dat in base_by_method.items():
+            val_se, test_se = dat["val_se"], dat["test_se"]
+            test_sm = _rolling_smooth(test_se, sm_w)
+            assert_scores_match_labels(test_sm, test_y)
+            tau_sm = threshold_from_val(_rolling_smooth(val_se, sm_w), "max")
+            m_sm = evaluate_fn(test_y, test_sm, tau_sm)
+            extended["period_smooth"].append(
+                _aux_row(
+                    "acf_period_smooth",
+                    method_tag,
+                    m_sm,
+                    tau_sm,
+                    {"smooth_window": sm_w, "period": period},
+                )
+            )
 
-        # 6) VUS
-        v_roc = vus_roc(test_y, test_se)
-        v_pr = vus_pr(test_y, test_se)
-        extended["vus"].append(
-            {
-                "variant": "vus_range_auc",
-                "method": method_tag,
-                "role": "auxiliary",
-                "vus_roc": v_roc,
-                "vus_pr": v_pr,
-                "vus_backend": vus_backend_name(),
-                "adj_best_f1": base_m["adj_best_f1"],
-            }
-        )
+    safe_group("period_smooth", _group_period_smooth)
 
-        # 9) overlap stride 128 median recon
-        test_ov = overlap_median_recon_scores(
-            model, values, labels, test_sl, overlap_stride, device, batch_size
+    def _group_mad_norm() -> None:
+        for method_tag, dat in base_by_method.items():
+            model = dat["model"]
+            val_se, test_se = dat["val_se"], dat["test_se"]
+            val_mad = causal_mad_normalize(val_se, mad_w)
+            test_mad = causal_mad_normalize(test_se, mad_w)
+            assert_scores_match_labels(test_mad, test_y)
+            values_syn_val_se = score_from_recon(
+                values_syn[val_sl],
+                reconstruct_part(
+                    model,
+                    WindowDataset(values_syn, labels, val_sl, STRIDE_EVAL),
+                    batch_size=batch_size,
+                    device=device,
+                ),
+                "se",
+            )
+            syn_mad = causal_mad_normalize(values_syn_val_se, mad_w)
+            best_k, best_f1 = k_grid[0], -1.0
+            for k in k_grid:
+                pred = (syn_mad >= k).astype(np.int64)
+                f1 = f1_score(val_y_syn, pred, zero_division=0)
+                if f1 > best_f1:
+                    best_f1, best_k = f1, k
+            tau_m = float(best_k)
+            m_mad = evaluate_fn(test_y, test_mad, tau_m)
+            extended["mad_norm"].append(
+                _aux_row(
+                    "mad_causal",
+                    method_tag,
+                    m_mad,
+                    tau_m,
+                    {"mad_window": mad_w, "mad_k": best_k, "mad_k_grid": k_grid},
+                )
+            )
+
+    safe_group("mad_norm", _group_mad_norm)
+
+    def _group_event_prf1() -> None:
+        for method_tag, dat in base_by_method.items():
+            test_se, tau, base_m = dat["test_se"], dat["tau"], dat["base_m"]
+            ev = event_precision_recall_f1(test_y, test_se, tau)
+            m_ev = {**base_m, **ev}
+            extended["event_prf1"].append(_aux_row("event_prf1", method_tag, m_ev, tau))
+
+    safe_group("event_prf1", _group_event_prf1)
+
+    def _group_adj_random() -> None:
+        for method_tag, dat in base_by_method.items():
+            adj_rand = adj_best_f1_random_median(test_y, n_rand, seed)
+            extended["adj_random"].append(
+                {
+                    "variant": "adj_best_f1_random_median",
+                    "method": method_tag,
+                    "role": "auxiliary",
+                    "adj_best_f1_random_median": adj_rand,
+                    "n_seeds": n_rand,
+                    "adj_best_f1": dat["base_m"]["adj_best_f1"],
+                }
+            )
+
+    safe_group("adj_random", _group_adj_random)
+
+    def _group_vus() -> None:
+        for method_tag, dat in base_by_method.items():
+            test_se = dat["test_se"]
+            v_roc = vus_roc(test_y, test_se)
+            v_pr = vus_pr(test_y, test_se)
+            extended["vus"].append(
+                {
+                    "variant": "vus_range_auc",
+                    "method": method_tag,
+                    "role": "auxiliary",
+                    "vus_roc": v_roc,
+                    "vus_pr": v_pr,
+                    "vus_backend": vus_backend_name(),
+                    "adj_best_f1": dat["base_m"]["adj_best_f1"],
+                }
+            )
+
+    safe_group("vus", _group_vus)
+
+    def _group_overlap_stride128() -> None:
+        for method_tag, dat in base_by_method.items():
+            model = dat["model"]
+            test_ov = overlap_median_recon_scores(
+                model, values, labels, test_sl, overlap_stride, device, batch_size
+            )
+            val_ov = overlap_median_recon_scores(
+                model, values, labels, val_sl, overlap_stride, device, batch_size
+            )
+            assert_scores_match_labels(test_ov, test_y)
+            tau_ov = threshold_from_val(val_ov, "max")
+            m_ov = evaluate_fn(test_y, test_ov, tau_ov)
+            extended["overlap_stride128"].append(
+                _aux_row(
+                    "overlap_median_recon",
+                    method_tag,
+                    m_ov,
+                    tau_ov,
+                    {"stride": overlap_stride},
+                )
+            )
+
+    safe_group("overlap_stride128", _group_overlap_stride128)
+
+    pd.DataFrame(working).to_csv(Path(results_dir) / "working_point.csv", index=False)
+
+    def _group_downsample_x10() -> None:
+        nonlocal model_zs
+        v_ds, lab_ds = downsample_block(values, labels, ds_factor)
+        fit_stop = splits["fit"].stop // ds_factor
+        val_stop = splits["val"].stop // ds_factor
+        test_start = splits["test"].start // ds_factor
+        splits_ds = {
+            "fit": slice(0, fit_stop),
+            "val": slice(fit_stop, val_stop),
+            "test": slice(test_start, len(v_ds)),
+        }
+        zs_ds = WindowDataset(v_ds, lab_ds, splits_ds["test"], STRIDE_EVAL)
+        recon_ds = reconstruct_part(model_zs, zs_ds, batch_size=batch_size, device=device)
+        se_ds = score_from_recon(v_ds[splits_ds["test"]], recon_ds, "se")
+        tau_ds = threshold_from_val(
+            score_from_recon(
+                v_ds[splits_ds["val"]],
+                reconstruct_part(
+                    model_zs,
+                    WindowDataset(v_ds, lab_ds, splits_ds["val"], STRIDE_EVAL),
+                    batch_size=batch_size,
+                    device=device,
+                ),
+                "se",
+            ),
+            "max",
         )
-        val_ov = overlap_median_recon_scores(
-            model, values, labels, val_sl, overlap_stride, device, batch_size
-        )
-        tau_ov = threshold_from_val(val_ov, "max")
-        m_ov = evaluate_fn(test_y, test_ov, tau_ov)
-        extended["overlap_stride128"].append(
+        se_up = upsample_repeat(se_ds, ds_factor, len(test_y))
+        assert_scores_match_labels(se_up, test_y)
+        m_ds = evaluate_fn(test_y, se_up, tau_ds)
+        extended["downsample_x10"].append(
             _aux_row(
-                "overlap_median_recon",
-                method_tag,
-                m_ov,
-                tau_ov,
-                {"stride": overlap_stride},
+                "downsample_x10_zs_paper",
+                "MOMENT_large_zero_shot",
+                m_ds,
+                tau_ds,
+                {"factor": ds_factor},
             )
         )
 
-        working.append(
-            _aux_row("primary_se_valmax_ref", method_tag, base_m, tau)
-        )
+    safe_group("downsample_x10", _group_downsample_x10)
 
-    # 7) downsample x10 reference ZS only
-    v_ds, lab_ds = downsample_block(values, labels, ds_factor)
-    fit_stop = splits["fit"].stop // ds_factor
-    val_stop = splits["val"].stop // ds_factor
-    test_start = splits["test"].start // ds_factor
-    splits_ds = {
-        "fit": slice(0, fit_stop),
-        "val": slice(fit_stop, val_stop),
-        "test": slice(test_start, len(v_ds)),
-    }
-    zs_ds = WindowDataset(v_ds, lab_ds, splits_ds["test"], STRIDE_EVAL)
-    recon_ds = reconstruct_part(model_zs, zs_ds, batch_size=batch_size, device=device)
-    se_ds = score_from_recon(v_ds[splits_ds["test"]], recon_ds, "se")
-    test_y_ds = lab_ds[splits_ds["test"]]
-    tau_ds = threshold_from_val(
-        score_from_recon(
-            v_ds[splits_ds["val"]],
-            reconstruct_part(
-                model_zs,
-                WindowDataset(v_ds, lab_ds, splits_ds["val"], STRIDE_EVAL),
-                batch_size=batch_size,
-                device=device,
-            ),
-            "se",
-        ),
-        "max",
-    )
-    se_up = upsample_repeat(se_ds, ds_factor, len(test_y))
-    m_ds = evaluate_fn(test_y, se_up, tau_ds)
-    extended["downsample_x10"].append(
-        _aux_row(
-            "downsample_x10_zs_paper",
-            "MOMENT_large_zero_shot",
-            m_ds,
-            tau_ds,
-            {"factor": ds_factor},
-        )
-    )
-
-    # 8) discord on 198
-    train_raw = values[splits["fit"]]
-    test_raw = values[test_sl]
-    tr_ds, _ = downsample_block(train_raw, labels[splits["fit"]], discord_ds)
-    te_ds, _ = downsample_block(test_raw, test_y, discord_ds)
-    tr_len = len(tr_ds)
-    period_d = estimate_period_acf(tr_ds, min_lag, min(max_lag, tr_len // 4))
-    disc = discord_scores(tr_ds, te_ds, period_d)
-    disc_full = np.zeros(len(test_y))
-    disc_full[: len(disc)] = disc[: len(test_y)]
-    tau_d = threshold_from_val(disc_full, "max")
-    m_disc = evaluate_fn(test_y, disc_full, tau_d)
-    extended["discord"].append(
-        _aux_row(
-            "discord_nn",
-            "B_discord_reference",
-            m_disc,
-            tau_d,
-            {"series_id": 198, "period": period_d, "downsample": discord_ds},
-        )
-    )
-
-    for uid in panel_series_ids:
-        pctx = prepare_series_context(uid, main_series=False)
-        pv, plab, ps = pctx["values"], pctx["labels"], pctx["splits"]
-        tr = pv[ps["fit"]]
-        te = pv[ps["test"]]
-        tr_d, _ = downsample_block(tr, plab[ps["fit"]], discord_ds)
-        te_d, _ = downsample_block(te, plab[ps["test"]], discord_ds)
-        per = estimate_period_acf(tr_d, min_lag, min(max_lag, len(tr_d) // 4))
-        dsc = discord_scores(tr_d, te_d, per)
-        te_y = plab[ps["test"]]
-        sc = np.zeros(len(te_y))
-        sc[: len(dsc)] = dsc[: len(te_y)]
-        tau_p = threshold_from_val(sc, "max")
-        m_p = evaluate_fn(te_y, sc, tau_p)
+    def _group_discord() -> None:
+        train_raw = values[splits["fit"]]
+        test_raw = values[test_sl]
+        tr_ds, _ = downsample_block(train_raw, labels[splits["fit"]], discord_ds)
+        te_ds, _ = downsample_block(test_raw, test_y, discord_ds)
+        period_d = estimate_period_acf(tr_ds, min_lag, min(max_lag, len(tr_ds) // 4))
+        disc = discord_scores(tr_ds, te_ds, period_d)
+        disc_full = align_scores_to_length(disc, len(test_y), fill="last")
+        assert_scores_match_labels(disc_full, test_y)
+        tau_d = threshold_from_val(disc_full, "max")
+        m_disc = evaluate_fn(test_y, disc_full, tau_d)
         extended["discord"].append(
             _aux_row(
                 "discord_nn",
-                f"panel_{uid}",
-                m_p,
-                tau_p,
-                {"series_id": uid, "period": per, "downsample": discord_ds},
+                "B_discord_reference",
+                m_disc,
+                tau_d,
+                {"series_id": 198, "period": period_d, "downsample": discord_ds},
             )
         )
+        for uid in panel_series_ids:
+            pctx = prepare_series_context(uid, main_series=False)
+            pv, plab, ps = pctx["values"], pctx["labels"], pctx["splits"]
+            tr_d, _ = downsample_block(pv[ps["fit"]], plab[ps["fit"]], discord_ds)
+            te_d, _ = downsample_block(pv[ps["test"]], plab[ps["test"]], discord_ds)
+            per = estimate_period_acf(tr_d, min_lag, min(max_lag, len(tr_d) // 4))
+            dsc = discord_scores(tr_d, te_d, per)
+            te_y = plab[ps["test"]]
+            sc = align_scores_to_length(dsc, len(te_y), fill="last")
+            assert_scores_match_labels(sc, te_y)
+            tau_p = threshold_from_val(sc, "max")
+            m_p = evaluate_fn(te_y, sc, tau_p)
+            extended["discord"].append(
+                _aux_row(
+                    "discord_nn",
+                    f"panel_{uid}",
+                    m_p,
+                    tau_p,
+                    {"series_id": uid, "period": per, "downsample": discord_ds},
+                )
+            )
 
-    wp = pd.DataFrame(working)
-    ext_rows: List[dict] = []
-    for key, rows in extended.items():
-        for r in rows:
-            r = dict(r)
-            r["aux_group"] = key
-            ext_rows.append(r)
-    ext = pd.DataFrame(ext_rows)
-    return wp, ext
+    safe_group("discord", _group_discord)
+
+    ext_df = finalize_auxiliary_outputs(working, extended, results_dir)
+    if failed_groups:
+        print("section7_auxiliary FAILED groups:", ", ".join(failed_groups))
+    return {
+        "working": pd.DataFrame(working),
+        "extended": ext_df,
+        "failed_groups": failed_groups,
+        "errors": errors,
+    }
 
 
-def save_section7_auxiliary_csv(
-    working: "pd.DataFrame",
-    extended: "pd.DataFrame",
+def finalize_auxiliary_outputs(
+    working: list[dict],
+    extended: dict[str, list[dict]],
     results_dir,
-) -> None:
-    """Пишет working_point.csv и extended_auxiliary_*.csv по группам."""
+) -> "pd.DataFrame":
+    """Сводный extended_auxiliary.csv и обновление working_point."""
     from pathlib import Path
 
     import pandas as pd
 
     results_dir = Path(results_dir)
-    working.to_csv(results_dir / "working_point.csv", index=False)
-    if extended.empty or "aux_group" not in extended.columns:
-        if not extended.empty:
-            extended.to_csv(results_dir / "extended_auxiliary.csv", index=False)
-        return
-    for group, sub in extended.groupby("aux_group"):
-        sub.drop(columns=["aux_group"], errors="ignore").to_csv(
-            results_dir / f"extended_{group}.csv",
-            index=False,
-        )
+    results_dir.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(working).to_csv(results_dir / "working_point.csv", index=False)
+    ext_rows: List[dict] = []
+    for key, rows in extended.items():
+        for r in rows:
+            row = dict(r)
+            row["aux_group"] = key
+            ext_rows.append(row)
+    ext = pd.DataFrame(ext_rows)
+    ext.to_csv(results_dir / "extended_auxiliary.csv", index=False)
+    return ext

@@ -265,11 +265,18 @@ def paired_window_bootstrap(
     deltas = np.asarray(deltas)
     mean_d = float(np.mean(deltas))
     p_boot = 2 * min(float(np.mean(deltas <= 0)), float(np.mean(deltas > 0)))
+    p_bound = p_boot
+    p_note = ""
+    if p_boot == 0.0:
+        p_bound = 2.0 / n_boot
+        p_note = f"p==0; upper_bound_two_sided_2_over_B={p_bound}"
     return {
         "delta": mean_d,
         "ci_low": float(np.quantile(deltas, 0.025)),
         "ci_high": float(np.quantile(deltas, 0.975)),
         "p_boot": p_boot,
+        "p_value_bound": p_bound,
+        "p_value_note": p_note,
     }
 
 
@@ -308,6 +315,7 @@ def series_198_auxiliary_rows(
     ):
         for metric_name, fn in (("auc_pr", ap), ("auc_roc", roc)):
             boot = paired_window_bootstrap(test_y, sa, sb, owners, fn, seed=seed)
+            p_report = boot["p_value_bound"] if boot["p_boot"] == 0.0 else boot["p_boot"]
             rows.append(
                 {
                     "level": "series_198",
@@ -317,13 +325,15 @@ def series_198_auxiliary_rows(
                     "ci_low": boot["ci_low"],
                     "ci_high": boot["ci_high"],
                     "p_value": boot["p_boot"],
+                    "p_value_bound": boot["p_value_bound"],
+                    "p_value_note": boot["p_value_note"],
                     "test": "bootstrap_windows",
                     "n": int(len(np.unique(owners))),
                     "role": "auxiliary",
                     "p_holm": np.nan,
                     "significant_005": np.nan,
                     "significant_raw_005": bool(
-                        boot["p_boot"] < alpha
+                        p_report < alpha
                         and _ci_excludes_zero(boot["ci_low"], boot["ci_high"])
                     ),
                 }
