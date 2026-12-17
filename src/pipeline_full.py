@@ -14,7 +14,11 @@ import numpy as np
 import pandas as pd
 import torch
 
-from src.baselines import evaluate_baseline_on_test, select_best_baseline
+from src.baselines import (
+    bb_selection_val_rows,
+    evaluate_baseline_on_test,
+    record_bb_selection_val,
+)
 from src.config import PROJECT_ROOT, RESULTS_DIR, STRIDE_EVAL, STRIDE_FIT, verify_config_sha256
 from src.run_artifacts import (
     clear_results_dir,
@@ -174,8 +178,17 @@ def run_full_pipeline(
     t0 = time.perf_counter()
     set_context("baselines_main", 198)
     with timed("select_best_baseline"):
-        bb = config.get("best_baseline") or select_best_baseline(
-            values, splits["val"], splits["fit"]
+        bb_auto, _ = bb_selection_val_rows(
+            values, splits["val"], splits["fit"], seed=int(config["seed"])
+        )
+        bb = config.get("best_baseline") or bb_auto
+        record_bb_selection_val(
+            values,
+            splits["val"],
+            splits["fit"],
+            active_bb=bb,
+            seed=int(config["seed"]),
+            results_dir=artifact_dir,
         )
     for method in ["B0_zscore", "B1_moving_average", "B2_isolation_forest"]:
         with timed("baseline_evaluate_test", method=method):
@@ -397,6 +410,10 @@ def run_full_pipeline(
             "section7_auxiliary FAILED (см. aux_errors.json):",
             ", ".join(aux_res["failed_groups"]),
         )
+    if not dry_run and selected_rows:
+        from src.section7_auxiliary import enrich_working_point_section7
+
+        enrich_working_point_section7(artifact_dir, selected_rows)
     timing_rows.append({"stage": "section7_auxiliary", "seconds": time.perf_counter() - t0})
 
     actual_total = time.perf_counter() - run_start_perf

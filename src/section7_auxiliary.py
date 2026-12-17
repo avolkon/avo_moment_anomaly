@@ -334,7 +334,9 @@ def run_section7_auxiliary(
             "tau": tau,
             "base_m": base_m,
         }
-        working.append(_aux_row("primary_se_valmax_ref", method_tag, base_m, tau))
+        row_ref = _aux_row("reference_baseline_se_valmax", method_tag, base_m, tau)
+        row_ref["metric_role"] = "baseline_se_valmax_main_protocol"
+        working.append(row_ref)
         working.append(
             _aux_row(
                 "top1_argmax_pm100",
@@ -539,6 +541,8 @@ def run_section7_auxiliary(
             )
         )
         for uid in panel_series_ids:
+            if int(uid) == 198:
+                continue
             pctx = prepare_series_context(uid, main_series=False)
             pv, plab, ps = pctx["values"], pctx["labels"], pctx["splits"]
             tr_d, _ = downsample_block(pv[ps["fit"]], plab[ps["fit"]], discord_ds)
@@ -571,6 +575,49 @@ def run_section7_auxiliary(
         "failed_groups": failed_groups,
         "errors": errors,
     }
+
+
+def enrich_working_point_section7(
+    results_dir,
+    selected_rows: list[dict],
+) -> None:
+    """Добавляет выбранную рабочую точку раздела 7 и подписи к baseline SE."""
+    import pandas as pd
+
+    path = Path(results_dir) / "working_point.csv"
+    if not path.exists():
+        return
+    wp = pd.read_csv(path)
+    if "metric_role" not in wp.columns:
+        wp["metric_role"] = "auxiliary"
+    wp.loc[wp["variant"] == "reference_baseline_se_valmax", "metric_role"] = (
+        "baseline_se_valmax_main_protocol"
+    )
+    wp.loc[wp["variant"] == "top1_argmax_pm100", "metric_role"] = "auxiliary_top1_ucr"
+    extras = []
+    for row in selected_rows:
+        extras.append(
+            {
+                "variant": "section7_selected_working_point",
+                "method": row.get("method"),
+                "role": "working_point_section7",
+                "metric_role": "primary_section7_selection",
+                "score_kind": row.get("score_kind"),
+                "threshold_rule": row.get("threshold_rule"),
+                "tau": row.get("tau"),
+                "adj_best_f1": row.get("adj_best_f1"),
+                "auc_pr": row.get("auc_pr"),
+                "auc_roc": row.get("auc_roc"),
+                "precision": row.get("precision"),
+                "recall": row.get("recall"),
+                "f1": row.get("f1"),
+                "ucr_hit": row.get("ucr_hit"),
+                "selection_ref": "extended_selected.csv",
+            }
+        )
+    if extras:
+        wp = pd.concat([wp, pd.DataFrame(extras)], ignore_index=True)
+    wp.to_csv(path, index=False)
 
 
 def finalize_auxiliary_outputs(

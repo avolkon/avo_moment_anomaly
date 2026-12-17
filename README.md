@@ -1,5 +1,7 @@
 # avo_moment_anomaly
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/avolkon/avo_moment_anomaly/blob/cursor/stage-a-src-and-scripts-de65/notebooks/avo_moment_anomaly_UCR.ipynb)
+
 Сессионный проект Практикума: **детекция аномалий** в UCR Anomaly Archive с foundation-моделью [MOMENT](https://moment-timeseries-foundation-model.github.io/) (режим `reconstruction`): zero-shot, linear probing головы, бейзлайны и статистическое сравнение.
 
 ## Структура
@@ -7,7 +9,7 @@
 ```
 src/              библиотека пайплайна (данные, окна, метрики, MOMENT, статистика)
 scripts/          запуск с CLI: бейзлайны, юнит-тесты, smoke MOMENT, пробный замер
-notebooks/        run_colab.ipynb — тонкий запускатор для GPU (не итоговый ноутбук)
+notebooks/        avo_moment_anomaly_UCR.ipynb — итоговая сдача; run_colab.ipynb — запуск полного прогона
 data/             8 рядов UCR + манифест sha256
 results/          лёгкие csv/json/png артефактов прогонов
 Разработка/       ТЗ, техдизайн, плейбук, харнесс

@@ -121,24 +121,13 @@ def compute_baseline_scores(
     raise ValueError(method)
 
 
-def select_best_baseline(
+def bb_selection_val_rows(
     values: np.ndarray,
     val_slice: slice,
     fit_slice: slice,
-    threshold_rule: str = "max",
     seed: int = SEED,
-) -> str:
-    """Выбирает BB по AUC-PR на val с синтетической аномалией.
-
-    Параметры:
-        values: стандартизованный ряд.
-        val_slice: срез validation.
-        fit_slice: срез fit.
-        threshold_rule: правило порога (для отчётных метрик не используется в выборе).
-        seed: seed вставки синтетической аномалии.
-    Возвращает:
-        Имя метода BB.
-    """
+) -> tuple[str, list[dict]]:
+    """Считает AUC-PR на val с синтетической аномалией для B0–B2."""
     val_x = values[val_slice].copy()
     val_y = np.zeros(len(val_x), dtype=np.int64)
     val_x_syn, val_y_syn = inject_reversed_anomaly(val_x, val_y, seed=seed)
@@ -152,13 +141,7 @@ def select_best_baseline(
         full_scores = compute_baseline_scores(method, values_syn, fit_slice)
         syn_scores = full_scores[val_slice]
         pr = float(average_precision_score(val_y_syn, syn_scores))
-        report_rows.append(
-            {
-                "method": method,
-                "auc_pr_val_synthetic": pr,
-                "selected_bb": 0,
-            }
-        )
+        report_rows.append({"method": method, "auc_pr_val_synthetic": pr})
         if pr > best_pr + 1e-5 or (
             abs(pr - best_pr) < 0.01
             and BASELINE_ORDER.index(method)
@@ -166,11 +149,52 @@ def select_best_baseline(
         ):
             best_pr = pr
             best_method = method
+    return best_method, report_rows
+
+
+def write_bb_selection_val_report(
+    report_rows: list[dict],
+    selected_method: str,
+    results_dir: Path | None = None,
+) -> Path:
+    """Сохраняет таблицу выбора BB на val с синтетической аномалией."""
+    from pathlib import Path
+
+    results_dir = results_dir or RESULTS_DIR
+    results_dir.mkdir(parents=True, exist_ok=True)
+    rows = []
     for row in report_rows:
-        row["selected_bb"] = int(row["method"] == best_method)
-    out = RESULTS_DIR / "bb_selection_val.csv"
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(report_rows).to_csv(out, index=False)
+        r = dict(row)
+        r["selected_bb"] = int(r.get("method") == selected_method)
+        rows.append(r)
+    out = results_dir / "bb_selection_val.csv"
+    pd.DataFrame(rows).to_csv(out, index=False)
+    return out
+
+
+def record_bb_selection_val(
+    values: np.ndarray,
+    val_slice: slice,
+    fit_slice: slice,
+    active_bb: str,
+    seed: int = SEED,
+    results_dir: Path | None = None,
+) -> Path:
+    """Пишет bb_selection_val.csv для активного BB (конфиг или авто-выбор)."""
+    _, rows = bb_selection_val_rows(values, val_slice, fit_slice, seed=seed)
+    return write_bb_selection_val_report(rows, active_bb, results_dir=results_dir)
+
+
+def select_best_baseline(
+    values: np.ndarray,
+    val_slice: slice,
+    fit_slice: slice,
+    threshold_rule: str = "max",
+    seed: int = SEED,
+) -> str:
+    """Выбирает BB по AUC-PR на val с синтетической аномалией."""
+    best_method, rows = bb_selection_val_rows(values, val_slice, fit_slice, seed=seed)
+    write_bb_selection_val_report(rows, best_method)
     return best_method
 
 

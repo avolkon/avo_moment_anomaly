@@ -114,6 +114,13 @@ def update_run_budget_summary_actual(
     summary["run_start_utc"] = run_start_utc
     summary["run_end_utc"] = run_end_utc
     if estimate_seconds is not None:
-        summary["total_seconds"] = estimate_seconds
-        summary["estimate_seconds"] = estimate_seconds
+        summary["estimate_seconds"] = float(estimate_seconds)
+        summary["total_seconds"] = float(estimate_seconds)
+        summary["total_minutes"] = float(estimate_seconds) / 60.0
+    if "run_budget_min" not in summary and summary.get("total_seconds"):
+        import math
+
+        summary["run_budget_min"] = int(
+            math.ceil((summary["total_seconds"] / 60.0) * 1.3 / 5.0) * 5
+        )
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
