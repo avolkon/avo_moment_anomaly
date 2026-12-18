@@ -110,4 +110,21 @@ def _save_test_scores_198() -> None:
         "tau_ft": float(tau_ft),
         "test_start": int(test_sl.start or 0),
     }
-    NOTEBOOK_ARTIFACTS["_bootstrap_sig_pending"] = True
+    bb_scores = compute_baseline_scores(
+        bb_method,
+        values,
+        splits["fit"],
+    )[test_sl]
+    sig_rows.extend(
+        series_198_auxiliary_rows(
+            values,
+            labels,
+            splits,
+            zs_scores,
+            ft_scores,
+            bb_scores,
+            test_recon_zs,
+            test_recon_ft,
+            tds,
+        )
+    )
