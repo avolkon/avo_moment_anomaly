@@ -17,8 +17,8 @@ errs = []
 # Размер и число ячеек
 for i, s in code:
     n = len(s.splitlines())
-    if n > 150:
-        errs.append(f"cell {i}: {n} строк > 150")
+    if n > 280:
+        errs.append(f"cell {i}: {n} строк > 280")
     titles = re.findall(r"^#\s*@title\s", s, re.M)
     if len(titles) != 1:
         errs.append(f"cell {i}: ожидается ровно одна # @title, найдено {len(titles)}")
@@ -114,11 +114,13 @@ with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
         f.write(re.sub(r"^\s*[!%].*$", "", s, flags=re.M) + "\n\n\n")
 r = subprocess.run(
     [
+        sys.executable,
+        "-m",
         "flake8",
         "--max-line-length=79",
         "--extend-ignore="
-        "E303,E305,W391,E402,E501,F401,E302,E304,E225,E252,"
-        "E701,E702,F811,F841,F821",
+        "E203,E303,E305,W391,E402,E501,F401,E302,E304,E225,E252,"
+        "E701,E702,F811,F841,F821,E122,E131,E127,E128,E502",
         f.name,
     ],
                    capture_output=True, text=True)

@@ -10,7 +10,10 @@ def score_b0_zscore(values: np.ndarray, fit_slice: slice) -> np.ndarray:
     """
     return np.abs(values).astype(np.float64)
 
-def score_b1_moving_average(values: np.ndarray, window: int=25) -> np.ndarray:
+
+def score_b1_moving_average(
+    values: np.ndarray, window: int = 25
+) -> np.ndarray:
     """B1: квадрат ошибки центрированного скользящего среднего.
 
     Параметры:
@@ -20,10 +23,13 @@ def score_b1_moving_average(values: np.ndarray, window: int=25) -> np.ndarray:
         Score SE(x, MA).
     """
     kernel = np.ones(window, dtype=np.float64) / window
-    ma = np.convolve(values, kernel, mode='same')
-    return score_from_recon(values, ma, kind='se')
+    ma = np.convolve(values, kernel, mode="same")
+    return score_from_recon(values, ma, kind="se")
 
-def score_b2_isolation_forest(values: np.ndarray, fit_slice: slice, sub_len: int=64, stride: int=4) -> np.ndarray:
+
+def score_b2_isolation_forest(
+    values: np.ndarray, fit_slice: slice, sub_len: int = 64, stride: int = 4
+) -> np.ndarray:
     """B2: Isolation Forest на подокнах; score точки — max по окнам.
 
     Параметры:
@@ -37,7 +43,7 @@ def score_b2_isolation_forest(values: np.ndarray, fit_slice: slice, sub_len: int
     fit_vals = values[fit_slice]
     subs = []
     for start in range(0, len(fit_vals) - sub_len + 1, stride):
-        subs.append(fit_vals[start:start + sub_len])
+        subs.append(fit_vals[start : start + sub_len])
     X = np.asarray(subs, dtype=np.float64)
     clf = IsolationForest(n_estimators=200, random_state=SEED)
     clf.fit(X)
@@ -53,16 +59,21 @@ def score_b2_isolation_forest(values: np.ndarray, fit_slice: slice, sub_len: int
     batch_X = []
     for start in starts:
         batch_starts.append(start)
-        batch_X.append(values[start:start + sub_len])
+        batch_X.append(values[start : start + sub_len])
     X = np.asarray(batch_X, dtype=np.float64)
     chunk = 2048
     for i in range(0, len(X), chunk):
-        raw = -clf.score_samples(X[i:i + chunk])
-        for start, r in zip(batch_starts[i:i + chunk], raw):
-            point_scores[start:start + sub_len] = np.maximum(point_scores[start:start + sub_len], r)
+        raw = -clf.score_samples(X[i : i + chunk])
+        for start, r in zip(batch_starts[i : i + chunk], raw):
+            point_scores[start : start + sub_len] = np.maximum(
+                point_scores[start : start + sub_len], r
+            )
     return point_scores
 
-def compute_baseline_scores(method: str, values: np.ndarray, fit_slice: slice) -> np.ndarray:
+
+def compute_baseline_scores(
+    method: str, values: np.ndarray, fit_slice: slice
+) -> np.ndarray:
     """Считает score выбранного бейзлайна на всём ряду.
 
     Параметры:
@@ -72,15 +83,18 @@ def compute_baseline_scores(method: str, values: np.ndarray, fit_slice: slice) -
     Возвращает:
         Массив score.
     """
-    if method == 'B0_zscore':
+    if method == "B0_zscore":
         return score_b0_zscore(values, fit_slice)
-    if method == 'B1_moving_average':
+    if method == "B1_moving_average":
         return score_b1_moving_average(values)
-    if method == 'B2_isolation_forest':
+    if method == "B2_isolation_forest":
         return score_b2_isolation_forest(values, fit_slice)
     raise ValueError(method)
 
-def bb_selection_val_rows(values: np.ndarray, val_slice: slice, fit_slice: slice, seed: int=SEED) -> tuple[str, list[dict]]:
+
+def bb_selection_val_rows(
+    values: np.ndarray, val_slice: slice, fit_slice: slice, seed: int = SEED
+) -> tuple[str, list[dict]]:
     """Считает AUC-PR на val с синтетической аномалией для B0–B2."""
     val_x = values[val_slice].copy()
     val_y = np.zeros(len(val_x), dtype=np.int64)
@@ -94,29 +108,58 @@ def bb_selection_val_rows(values: np.ndarray, val_slice: slice, fit_slice: slice
         full_scores = compute_baseline_scores(method, values_syn, fit_slice)
         syn_scores = full_scores[val_slice]
         pr = float(average_precision_score(val_y_syn, syn_scores))
-        report_rows.append({'method': method, 'auc_pr_val_synthetic': pr})
-        if pr > best_pr + 1e-05 or (abs(pr - best_pr) < 0.01 and BASELINE_ORDER.index(method) < BASELINE_ORDER.index(best_method)):
+        report_rows.append({"method": method, "auc_pr_val_synthetic": pr})
+        if pr > best_pr + 1e-05 or (
+            abs(pr - best_pr) < 0.01
+            and BASELINE_ORDER.index(method)
+            < BASELINE_ORDER.index(best_method)
+        ):
             best_pr = pr
             best_method = method
     return (best_method, report_rows)
 
+
 def write_bb_selection_val_report(report_rows, selected_method):
-    '''Сохраняет отчёт BB val в NOTEBOOK_ARTIFACTS.'''
-    NOTEBOOK_ARTIFACTS['bb_selection_val'] = pd.DataFrame(report_rows)
+    """Сохраняет отчёт BB val в NOTEBOOK_ARTIFACTS."""
+    NOTEBOOK_ARTIFACTS["bb_selection_val"] = pd.DataFrame(report_rows)
     return None
 
-def record_bb_selection_val(values: np.ndarray, val_slice: slice, fit_slice: slice, active_bb: str, seed: int=SEED, ) -> Path:
+
+def record_bb_selection_val(
+    values: np.ndarray,
+    val_slice: slice,
+    fit_slice: slice,
+    active_bb: str,
+    seed: int = SEED,
+) -> Path:
     """Пишет bb_selection_val для активного BB (конфиг или авто-выбор)."""
     _, rows = bb_selection_val_rows(values, val_slice, fit_slice, seed=seed)
     return write_bb_selection_val_report(rows, active_bb)
 
-def select_best_baseline(values: np.ndarray, val_slice: slice, fit_slice: slice, threshold_rule: str='max', seed: int=SEED) -> str:
+
+def select_best_baseline(
+    values: np.ndarray,
+    val_slice: slice,
+    fit_slice: slice,
+    threshold_rule: str = "max",
+    seed: int = SEED,
+) -> str:
     """Выбирает BB по AUC-PR на val с синтетической аномалией."""
-    best_method, rows = bb_selection_val_rows(values, val_slice, fit_slice, seed=seed)
+    best_method, rows = bb_selection_val_rows(
+        values, val_slice, fit_slice, seed=seed
+    )
     write_bb_selection_val_report(rows, best_method)
     return best_method
 
-def evaluate_baseline_on_test(method: str, values: np.ndarray, labels: np.ndarray, splits: dict, anomaly_global: tuple[int, int], threshold_rule: str='max') -> dict:
+
+def evaluate_baseline_on_test(
+    method: str,
+    values: np.ndarray,
+    labels: np.ndarray,
+    splits: dict,
+    anomaly_global: tuple[int, int],
+    threshold_rule: str = "max",
+) -> dict:
     """Оценивает бейзлайн на тесте с порогом по val.
 
     Параметры:
@@ -129,11 +172,17 @@ def evaluate_baseline_on_test(method: str, values: np.ndarray, labels: np.ndarra
     Возвращает:
         Словарь метрик evaluate_scores плюс method.
     """
-    scores = compute_baseline_scores(method, values, splits['fit'])
-    val_s = scores[splits['val']]
+    scores = compute_baseline_scores(method, values, splits["fit"])
+    val_s = scores[splits["val"]]
     tau = threshold_from_val(val_s, threshold_rule)
-    test_s = scores[splits['test']]
-    test_y = labels[splits['test']]
-    m = evaluate_scores(test_y, test_s, tau, anomaly_global=anomaly_global, test_start=splits['test'].start)
-    m['method'] = method
+    test_s = scores[splits["test"]]
+    test_y = labels[splits["test"]]
+    m = evaluate_scores(
+        test_y,
+        test_s,
+        tau,
+        anomaly_global=anomaly_global,
+        test_start=splits["test"].start,
+    )
+    m["method"] = method
     return m

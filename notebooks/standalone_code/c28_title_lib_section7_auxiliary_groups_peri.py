@@ -1,5 +1,11 @@
 # @title lib: section7_auxiliary — groups period mad event
-def _s7_group_period_smooth(base_by_method, extended, period, test_y, evaluate_fn, ) -> None:
+def _s7_group_period_smooth(
+    base_by_method,
+    extended,
+    period,
+    test_y,
+    evaluate_fn,
+) -> None:
     """Сглаживание score окном ACF-периода и новый порог."""
     # Окно сглаживания не меньше оценённого периода ряда.
     sm_w = max(3, period)
@@ -20,7 +26,22 @@ def _s7_group_period_smooth(base_by_method, extended, period, test_y, evaluate_f
             )
         )
 
-def _s7_group_mad_norm(base_by_method, extended, values, labels, val_sl, test_y, values_syn, val_y_syn, mad_w, k_grid, device, batch_size, evaluate_fn, ) -> None:
+
+def _s7_group_mad_norm(
+    base_by_method,
+    extended,
+    values,
+    labels,
+    val_sl,
+    test_y,
+    values_syn,
+    val_y_syn,
+    mad_w,
+    k_grid,
+    device,
+    batch_size,
+    evaluate_fn,
+) -> None:
     """Каузальный MAD и подбор k по синтетическому val."""
     # MAD-норма и сетка k на синтетическом val для каждого метода.
     for method_tag, dat in base_by_method.items():
@@ -63,7 +84,13 @@ def _s7_group_mad_norm(base_by_method, extended, values, labels, val_sl, test_y,
             )
         )
 
-def _s7_group_event_prf1(base_by_method, extended, test_y, evaluate_fn, ) -> None:
+
+def _s7_group_event_prf1(
+    base_by_method,
+    extended,
+    test_y,
+    evaluate_fn,
+) -> None:
     """Событийные precision/recall/F1 при базовом tau."""
     # Событийные метрики при фиксированном tau с val-max.
     for method_tag, dat in base_by_method.items():
@@ -74,7 +101,14 @@ def _s7_group_event_prf1(base_by_method, extended, test_y, evaluate_fn, ) -> Non
             _aux_row("event_prf1", method_tag, m_ev, tau)
         )
 
-def _s7_group_adj_random(base_by_method, extended, test_y, n_rand, seed, ) -> None:
+
+def _s7_group_adj_random(
+    base_by_method,
+    extended,
+    test_y,
+    n_rand,
+    seed,
+) -> None:
     """Сравнение adj_best_f1 с медианой по случайным score."""
     # Случайные uniform score как нижняя оценка adj_best_f1.
     for method_tag, dat in base_by_method.items():

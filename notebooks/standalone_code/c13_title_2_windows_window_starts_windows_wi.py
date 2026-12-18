@@ -1,5 +1,7 @@
 # @title §2: индексы окон и датасет WindowDataset
-def window_starts(length: int, stride: int, seq_len: int=SEQ_LEN) -> np.ndarray:
+def window_starts(
+    length: int, stride: int, seq_len: int = SEQ_LEN
+) -> np.ndarray:
     """Возвращает индексы начала окон с выравниванием последнего окна по концу.
 
     Параметры:
@@ -19,13 +21,21 @@ def window_starts(length: int, stride: int, seq_len: int=SEQ_LEN) -> np.ndarray:
         starts.append(last_start)
     return np.asarray(starts, dtype=np.int64)
 
+
 class WindowDataset(Dataset):
     """Нарезает часть ряда на окна совместимые с MOMENT.
 
     __getitem__: x [1, 512], input_mask [512], labels [1, 512], start.
     """
 
-    def __init__(self, values: np.ndarray, labels: np.ndarray, part_slice: slice, stride: int, seq_len: int=SEQ_LEN):
+    def __init__(
+        self,
+        values: np.ndarray,
+        labels: np.ndarray,
+        part_slice: slice,
+        stride: int,
+        seq_len: int = SEQ_LEN,
+    ):
         """Инициализирует датасет окон для среза ряда.
 
         Параметры:
@@ -48,7 +58,9 @@ class WindowDataset(Dataset):
         """Число окон в датасете."""
         return len(self.starts)
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, int]:
+    def __getitem__(
+        self, idx: int
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, int]:
         """Возвращает одно окно и индекс начала в локальных координатах части.
 
         Параметры:
@@ -62,8 +74,8 @@ class WindowDataset(Dataset):
         seg_lab = self._labels[start_local:end_local]
         if len(seg) < self.seq_len:
             pad = self.seq_len - len(seg)
-            seg = np.pad(seg, (pad, 0), mode='constant')
-            seg_lab = np.pad(seg_lab, (pad, 0), mode='constant')
+            seg = np.pad(seg, (pad, 0), mode="constant")
+            seg_lab = np.pad(seg_lab, (pad, 0), mode="constant")
             mask = np.zeros(self.seq_len, dtype=np.float32)
             mask[pad:] = 1.0
         else:
@@ -74,7 +86,10 @@ class WindowDataset(Dataset):
         global_start = self.part_start + max(0, start_local)
         return (x, input_mask, lab, global_start)
 
-def stitch_window_predictions(windows: np.ndarray, length: int, seq_len: int=SEQ_LEN) -> np.ndarray:
+
+def stitch_window_predictions(
+    windows: np.ndarray, length: int, seq_len: int = SEQ_LEN
+) -> np.ndarray:
     """Склеивает предсказания окон при stride=seq_len.
 
     Берёт первые length//seq_len блоков по seq_len и хвост n_unique
@@ -95,7 +110,10 @@ def stitch_window_predictions(windows: np.ndarray, length: int, seq_len: int=SEQ
     if prefix_len >= length or n_unique <= 0:
         out = flat[:length]
     elif n_unique > seq_len:
-        raise ValueError(f'Некорректная склейка: length={length}, N={len(windows)}, n_unique={n_unique}')
+        raise ValueError(
+            f"Некорректная склейка: length={length}, "
+            f"N={len(windows)}, n_unique={n_unique}"
+        )
     else:
         parts = []
         if prefix_len > 0:
@@ -103,28 +121,7 @@ def stitch_window_predictions(windows: np.ndarray, length: int, seq_len: int=SEQ
         parts.append(flat[-n_unique:])
         out = np.concatenate(parts)
     if out.shape[0] != length:
-        raise ValueError(f'Длина после склейки {out.shape[0]} != {length}')
+        raise ValueError(f"Длина после склейки {out.shape[0]} != {length}")
     return out
 
-def stitch_scores(per_window: np.ndarray, starts: np.ndarray, length: int, part_offset: int=0) -> np.ndarray:
-    """Склеивает score окон в массив длины length усреднением перекрытий.
 
-    Параметры:
-        per_window: массив формы [N, seq_len] со score в каждом окне.
-        starts: локальные старты окон (как в WindowDataset.starts).
-        length: длина части ряда.
-        part_offset: смещение part_slice.start для глобальных индексов.
-    Возвращает:
-        Массив score длины length.
-    """
-    acc = np.zeros(length, dtype=np.float64)
-    cnt = np.zeros(length, dtype=np.float64)
-    seq_len = per_window.shape[1]
-    for i, start in enumerate(starts):
-        s = int(start)
-        e = min(s + seq_len, length)
-        seg_len = e - s
-        acc[s:e] += per_window[i, :seg_len][-seg_len:]
-        cnt[s:e] += 1.0
-    assert np.all(cnt > 0), 'Не все точки части покрыты окнами'
-    return (acc / cnt).astype(np.float64)

@@ -1,5 +1,9 @@
 # @title lib — extended_compare_build_score_variants_se
-def build_score_variants(x: np.ndarray, x_hat: np.ndarray, interleaved_scores: np.ndarray | None=None) -> Dict[str, np.ndarray]:
+def build_score_variants(
+    x: np.ndarray,
+    x_hat: np.ndarray,
+    interleaved_scores: np.ndarray | None = None,
+) -> Dict[str, np.ndarray]:
     """Строит варианты score для основного ряда.
 
     Параметры:
@@ -9,12 +13,20 @@ def build_score_variants(x: np.ndarray, x_hat: np.ndarray, interleaved_scores: n
     Возвращает:
         Словарь kind -> score.
     """
-    out = {'se': score_from_recon(x, x_hat, kind='se'), 'ae': score_from_recon(x, x_hat, kind='ae'), 'se_smooth64': score_from_recon(x, x_hat, kind='se', smooth=64), 'window_mse': window_mse_score(x, x_hat, win=512)}
+    out = {
+        "se": score_from_recon(x, x_hat, kind="se"),
+        "ae": score_from_recon(x, x_hat, kind="ae"),
+        "se_smooth64": score_from_recon(x, x_hat, kind="se", smooth=64),
+        "window_mse": window_mse_score(x, x_hat, win=512),
+    }
     if interleaved_scores is not None:
-        out['interleaved'] = interleaved_scores
+        out["interleaved"] = interleaved_scores
     return out
 
-def select_best_score_threshold_val(val_y_syn: np.ndarray, score_variants_val: Dict[str, np.ndarray]) -> tuple[str, str]:
+
+def select_best_score_threshold_val(
+    val_y_syn: np.ndarray, score_variants_val: Dict[str, np.ndarray]
+) -> tuple[str, str]:
     """Лучшая пара score×порог по F1 на val (метки и score с синтетикой).
 
     Параметры:
@@ -23,7 +35,7 @@ def select_best_score_threshold_val(val_y_syn: np.ndarray, score_variants_val: D
     Возвращает:
         (kind, threshold_rule).
     """
-    best = ('se', 'max')
+    best = ("se", "max")
     best_f1 = -1.0
     for kind, s in score_variants_val.items():
         for rule in THRESHOLD_RULES:
@@ -35,7 +47,14 @@ def select_best_score_threshold_val(val_y_syn: np.ndarray, score_variants_val: D
                 best = (kind, rule)
     return best
 
-def grid_extended_rows(method_tag: str, val_scores_map: Dict[str, np.ndarray], test_scores_map: Dict[str, np.ndarray], test_y: np.ndarray, evaluate_fn) -> List[Dict[str, Any]]:
+
+def grid_extended_rows(
+    method_tag: str,
+    val_scores_map: Dict[str, np.ndarray],
+    test_scores_map: Dict[str, np.ndarray],
+    test_y: np.ndarray,
+    evaluate_fn,
+) -> List[Dict[str, Any]]:
     """Формирует строки таблицы extended для всех пар score×порог на тесте.
 
     Параметры:
@@ -56,10 +75,20 @@ def grid_extended_rows(method_tag: str, val_scores_map: Dict[str, np.ndarray], t
         if kind not in adj_cache:
             adj_cache[kind] = float(adjbestf1(test_y, test_scores_map[kind]))
         m = evaluate_fn(test_y, test_scores_map[kind], tau, adj_cache[kind])
-        rows.append({'method': method_tag, 'score_kind': kind, 'threshold_rule': rule, **m})
+        rows.append(
+            {
+                "method": method_tag,
+                "score_kind": kind,
+                "threshold_rule": rule,
+                **m,
+            }
+        )
     return rows
 
-def _patch_mask_tensor(batch: int, pass_id: int, n_patches: int, device) -> torch.Tensor:
+
+def _patch_mask_tensor(
+    batch: int, pass_id: int, n_patches: int, device
+) -> torch.Tensor:
     """Маска патчей: 0 — скрытый патч в проходе pass_id."""
     m = torch.ones(batch, n_patches, device=device, dtype=torch.float32)
     for i in range(n_patches):
@@ -67,8 +96,14 @@ def _patch_mask_tensor(batch: int, pass_id: int, n_patches: int, device) -> torc
             m[:, i] = 0.0
     return m
 
+
 @torch.no_grad()
-def interleaved_scores_part(model, dataset: WindowDataset, batch_size: int=32, device: str | None=None) -> np.ndarray:
+def interleaved_scores_part(
+    model,
+    dataset: WindowDataset,
+    batch_size: int = 32,
+    device: str | None = None,
+) -> np.ndarray:
     """Score точек: SE из прохода, где патч точки скрыт (patch_idx % 4).
 
     Параметры:
@@ -82,7 +117,7 @@ def interleaved_scores_part(model, dataset: WindowDataset, batch_size: int=32, d
     model.eval()
     if device is None:
         device = next(model.parameters()).device.type
-        device = 'cuda' if device == 'cuda' else 'cpu'
+        device = "cuda" if device == "cuda" else "cpu"
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False)
     score_windows: List[np.ndarray] = []
     for batch in loader:
@@ -105,10 +140,15 @@ def interleaved_scores_part(model, dataset: WindowDataset, batch_size: int=32, d
             se = se[:, 0, :]
             for bi in range(bsz):
                 for t in range(seq_len):
-                    if t // PATCH_LEN % N_PASSES == pass_id and filled[bi, t] < 0.5:
+                    if (
+                        t // PATCH_LEN % N_PASSES == pass_id
+                        and filled[bi, t] < 0.5
+                    ):
                         merged[bi, t] = se[bi, t]
                         filled[bi, t] = 1.0
         for i in range(bsz):
             score_windows.append(merged[i])
     windows_arr = np.stack(score_windows, axis=0)
-    return stitch_window_predictions(windows_arr, dataset.length_part, seq_len=dataset.seq_len)
+    return stitch_window_predictions(
+        windows_arr, dataset.length_part, seq_len=dataset.seq_len
+    )

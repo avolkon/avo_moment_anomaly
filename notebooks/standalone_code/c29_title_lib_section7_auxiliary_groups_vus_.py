@@ -1,5 +1,9 @@
 # @title lib: section7_auxiliary — groups vus overlap downsample
-def _s7_group_vus(base_by_method, extended, test_y, ) -> None:
+def _s7_group_vus(
+    base_by_method,
+    extended,
+    test_y,
+) -> None:
     """Метрики VUS-ROC и VUS-PR на test score."""
     # Интегральные VUS-метрики по непрерывному score на test.
     for method_tag, dat in base_by_method.items():
@@ -19,7 +23,20 @@ def _s7_group_vus(base_by_method, extended, test_y, ) -> None:
             }
         )
 
-def _s7_group_overlap_stride128(base_by_method, extended, values, labels, val_sl, test_sl, test_y, overlap_stride, device, batch_size, evaluate_fn, ) -> None:
+
+def _s7_group_overlap_stride128(
+    base_by_method,
+    extended,
+    values,
+    labels,
+    val_sl,
+    test_sl,
+    test_y,
+    overlap_stride,
+    device,
+    batch_size,
+    evaluate_fn,
+) -> None:
     """Перекрывающиеся окна со stride=128 и медианная реконструкция."""
     # Мелкий stride: медиана реконструкций на val и test.
     for method_tag, dat in base_by_method.items():
@@ -57,7 +74,19 @@ def _s7_group_overlap_stride128(base_by_method, extended, values, labels, val_sl
             )
         )
 
-def _s7_group_downsample_x10(extended, values, labels, splits, test_y, model_zs, ds_factor, device, batch_size, evaluate_fn, ) -> None:
+
+def _s7_group_downsample_x10(
+    extended,
+    values,
+    labels,
+    splits,
+    test_y,
+    model_zs,
+    ds_factor,
+    device,
+    batch_size,
+    evaluate_fn,
+) -> None:
     """Даунсэмпл ×10, ZS SE и апсэмпл score на исходную длину test."""
     # Ряд ×10 короче: пересчёт сплитов и zero-shot SE на test.
     v_ds, lab_ds = downsample_block(values, labels, ds_factor)

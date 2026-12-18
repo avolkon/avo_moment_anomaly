@@ -1,12 +1,22 @@
 # @title lib: section7_auxiliary — group discord
-def _s7_group_discord(extended, values, labels, splits, test_sl, test_y, panel_series_ids, min_lag, max_lag, discord_ds, evaluate_fn, ) -> None:
+def _s7_group_discord(
+    extended,
+    values,
+    labels,
+    splits,
+    test_sl,
+    test_y,
+    panel_series_ids,
+    min_lag,
+    max_lag,
+    discord_ds,
+    evaluate_fn,
+) -> None:
     """Discord NN на даунсэмпле: ряд 198 и панель."""
     # Эталон discord на ряде 198 в координатах даунсэмпла.
     train_raw = values[splits["fit"]]
     test_raw = values[test_sl]
-    tr_ds, _ = downsample_block(
-        train_raw, labels[splits["fit"]], discord_ds
-    )
+    tr_ds, _ = downsample_block(train_raw, labels[splits["fit"]], discord_ds)
     te_ds, _ = downsample_block(test_raw, test_y, discord_ds)
     period_d = estimate_period_acf(
         tr_ds, min_lag, min(max_lag, len(tr_ds) // 4)
@@ -38,15 +48,11 @@ def _s7_group_discord(extended, values, labels, splits, test_sl, test_y, panel_s
         # Panel split: discord только на test-префиксе каждого uid.
         pctx = prepare_series_context(uid, main_series=False)
         pv, plab, ps = pctx["values"], pctx["labels"], pctx["splits"]
-        tr_d, _ = downsample_block(
-            pv[ps["fit"]], plab[ps["fit"]], discord_ds
-        )
+        tr_d, _ = downsample_block(pv[ps["fit"]], plab[ps["fit"]], discord_ds)
         te_d, _ = downsample_block(
             pv[ps["test"]], plab[ps["test"]], discord_ds
         )
-        per = estimate_period_acf(
-            tr_d, min_lag, min(max_lag, len(tr_d) // 4)
-        )
+        per = estimate_period_acf(tr_d, min_lag, min(max_lag, len(tr_d) // 4))
         dsc = discord_scores(tr_d, te_d, per)
         te_y = plab[ps["test"]]
         sc = align_scores_to_length(dsc, len(te_y), fill="last")

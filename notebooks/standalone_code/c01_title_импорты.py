@@ -1,6 +1,8 @@
 # @title Импорты
 import hashlib
+import importlib
 import importlib.metadata
+import importlib.util
 import itertools
 import json
 import os
@@ -15,7 +17,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from pprint import pformat
 from typing import (
     Any,
     Callable,
@@ -36,11 +37,14 @@ import torch
 from scipy.stats import wilcoxon
 from sklearn.ensemble import IsolationForest
 from sklearn.metrics import (
+    auc,
     average_precision_score,
     f1_score,
+    precision_recall_curve,
     precision_score,
     recall_score,
     roc_auc_score,
+    roc_curve,
 )
 from sklearn.preprocessing import StandardScaler
 from torch.utils.data import DataLoader, Dataset
@@ -51,3 +55,10 @@ from momentfm.utils.masking import Masking
 from momentfm.utils.utils import (
     control_randomness as momentfm_control_randomness,
 )
+
+try:
+    import google.colab
+
+    IN_COLAB = True
+except ImportError:
+    IN_COLAB = False

@@ -1,9 +1,14 @@
 # @title §2: adjusted best F1 и point adjustment (fallback)
 try:
-    from momentfm.utils.anomaly_detection_metrics import adjbestf1, adjust_predicts
+    from momentfm.utils.anomaly_detection_metrics import (
+        adjbestf1,
+        adjust_predicts,
+    )
 except ImportError:
 
-    def adjust_predicts(score, label, threshold=None, pred=None, calc_latency=False):
+    def adjust_predicts(
+        score, label, threshold=None, pred=None, calc_latency=False
+    ):
         """Point adjustment: расширяет предсказания внутри размеченных аномалий."""
         score = np.asarray(score)
         label = np.asarray(label)
@@ -31,7 +36,10 @@ except ImportError:
         for threshold in thresholds:
             y_pred = y_scores >= threshold
             y_pred = adjust_predicts(
-                score=y_scores, label=(y_true > 0), pred=y_pred, threshold=None,
+                score=y_scores,
+                label=(y_true > 0),
+                pred=y_pred,
+                threshold=None,
             )
             tp = np.sum(y_pred * y_true)
             fp = np.sum(y_pred * (1 - y_true))

@@ -1,6 +1,7 @@
 # @title §7: группы extended_*
 skip = {
-    "extended_selected", "extended_auxiliary",
+    "extended_selected",
+    "extended_auxiliary",
     "extended_score_threshold",
 }
 for k, v in NOTEBOOK_ARTIFACTS.items():

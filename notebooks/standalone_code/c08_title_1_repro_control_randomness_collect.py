@@ -15,27 +15,41 @@ def control_randomness(seed: int) -> None:
     torch.backends.cudnn.benchmark = False
     momentfm_control_randomness(seed)
 
+
 def collect_versions() -> dict[str, Any]:
     """Собирает версии ключевых пакетов и сведения о железе.
 
     Возвращает:
         Словарь с версиями и метаданными среды.
     """
-    info: dict[str, Any] = {'python': platform.python_version(), 'platform': platform.platform()}
-    for pkg in ('momentfm', 'torch', 'numpy', 'pandas', 'scikit-learn', 'transformers', 'scipy'):
+    info: dict[str, Any] = {
+        "python": platform.python_version(),
+        "platform": platform.platform(),
+    }
+    for pkg in (
+        "momentfm",
+        "torch",
+        "numpy",
+        "pandas",
+        "scikit-learn",
+        "transformers",
+        "scipy",
+    ):
         try:
             info[pkg] = importlib.metadata.version(pkg)
         except importlib.metadata.PackageNotFoundError:
             info[pkg] = None
-    info['cuda_available'] = torch.cuda.is_available()
+    info["cuda_available"] = torch.cuda.is_available()
     if torch.cuda.is_available():
-        info['cuda_device'] = torch.cuda.get_device_name(0)
-        info['cuda_memory_gb'] = round(
-            torch.cuda.get_device_properties(0).total_memory / 1000000000.0, 2,
+        info["cuda_device"] = torch.cuda.get_device_name(0)
+        info["cuda_memory_gb"] = round(
+            torch.cuda.get_device_properties(0).total_memory / 1000000000.0,
+            2,
         )
     else:
-        info['cuda_device'] = None
+        info["cuda_device"] = None
     return info
+
 
 def print_versions() -> dict[str, Any]:
     """Печатает версии и возвращает тот же словарь, что collect_versions.
@@ -45,8 +59,9 @@ def print_versions() -> dict[str, Any]:
     """
     info = collect_versions()
     for key, val in info.items():
-        print(f'{key}: {val}')
+        print(f"{key}: {val}")
     return info
+
 
 def fit_scaler(values: np.ndarray, fit_slice: slice) -> StandardScaler:
     """Обучает StandardScaler на fit-части ряда.
@@ -61,6 +76,7 @@ def fit_scaler(values: np.ndarray, fit_slice: slice) -> StandardScaler:
     scaler.fit(values[fit_slice].reshape(-1, 1))
     return scaler
 
+
 def transform_series(values: np.ndarray, scaler: StandardScaler) -> np.ndarray:
     """Применяет scaler ко всему ряду и возвращает 1d массив.
 
@@ -72,7 +88,10 @@ def transform_series(values: np.ndarray, scaler: StandardScaler) -> np.ndarray:
     """
     return scaler.transform(values.reshape(-1, 1)).ravel().astype(np.float64)
 
-def estimate_period_acf(x: np.ndarray, min_lag: int=10, max_lag: int | None=None) -> int:
+
+def estimate_period_acf(
+    x: np.ndarray, min_lag: int = 10, max_lag: int | None = None
+) -> int:
     """Период = lag с максимальной ACF на [min_lag, max_lag].
 
     Правило зафиксировано в run_config (acf_argmax_band).
