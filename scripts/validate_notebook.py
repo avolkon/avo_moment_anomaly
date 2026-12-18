@@ -19,11 +19,13 @@ STOP_WORDS = re.compile(
 
 
 def main() -> int:
+    """Проверяет структуру ноутбука, @title, импорты и demo-графики CPU."""
     if not NB_PATH.is_file():
         print("Нет файла", NB_PATH)
         return 1
     nb = json.loads(NB_PATH.read_text(encoding="utf-8"))
     assert nb.get("nbformat") == 4
+    # Метаданные Colab: nbformat 4 и ускоритель GPU.
     meta = nb.get("metadata", {})
     if meta.get("accelerator") != "GPU":
         print("FAIL: metadata.accelerator must be GPU")
@@ -42,6 +44,7 @@ def main() -> int:
         print("FAIL: импорты должны быть в первой кодовой ячейке")
         return 1
 
+    # Кодовые ячейки после setup: только @title, без повторных import.
     for i, cell in enumerate(code_cells[1:], start=2):
         src = "".join(cell["source"])
         if not src.strip().startswith("# @title"):
@@ -56,6 +59,7 @@ def main() -> int:
             print(f"FAIL: синтаксис ячейки {i}: {exc}")
             return 1
 
+    # Запрещённые стоп-слова в markdown (техжаргон вне протокола).
     for cell in nb["cells"]:
         if cell["cell_type"] != "markdown":
             continue
@@ -64,6 +68,7 @@ def main() -> int:
             print("FAIL: стоп-слово в markdown:", text[:120])
             return 1
 
+    # Вложенные def/class в ячейках должны иметь docstring (как в setup).
     for cell in code_cells:
         src = "".join(cell["source"])
         tree = ast.parse(src)

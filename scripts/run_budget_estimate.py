@@ -18,6 +18,7 @@ from src.trial_budget import _round_budget_minutes, _window_counts
 
 
 def measure_baselines_seconds() -> float:
+    """Замеряет wall-time полного прогона бейзлайнов на CPU."""
     import time
     from src.pipeline_main import run_baselines_main
 
@@ -50,6 +51,7 @@ def per_point_adj_s() -> float:
 
 
 def main() -> int:
+    """Строит CSV/JSON сметы времени полного GPU-прогона из trial и профиля."""
     df_trial = pd.read_csv(RESULTS_DIR / "trial_timing.csv")
     t_load = float(df_trial.loc[df_trial["stage"] == "load_weights", "seconds"].iloc[0])
     t_inf198 = float(df_trial.loc[df_trial["stage"] == "zero_shot_infer_198", "seconds"].iloc[0])
@@ -77,6 +79,7 @@ def main() -> int:
     protocol_s = t_load + 2 * per_window_infer_gpu * 154
 
     def metrics_block(n_test_points: int, n_methods: int = 3) -> float:
+        """Оценка CPU-времени adj_best_f1 на всех точках теста."""
         return adj_per_point * n_test_points * n_methods
 
     rows.append(

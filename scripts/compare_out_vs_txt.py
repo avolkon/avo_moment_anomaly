@@ -30,6 +30,8 @@ RESULTS_CSV = _ROOT / "results/compare_out_vs_txt.csv"
 
 @dataclass
 class DatasetPrep:
+    """Подготовленный ряд: масштаб, метки и срез теста для сравнения."""
+
     source: str
     values_full_scaled: np.ndarray
     labels_full: np.ndarray
@@ -38,6 +40,7 @@ class DatasetPrep:
 
 
 def prep_moment_out_header0() -> DatasetPrep:
+    """Читает tutorial .out как pd.read_csv с header=0 (как momentfm)."""
     ensure_out_file()
     df = pd.read_csv(OUT_PATH)
     df.interpolate(inplace=True, method="cubic")
@@ -56,6 +59,7 @@ def prep_moment_out_header0() -> DatasetPrep:
 
 
 def prep_ucr_txt_experiment() -> DatasetPrep:
+    """Берёт ряд 198 из официального UCR txt и протокольных сплитов."""
     ctx = prepare_series_context(198, main_series=True)
     return DatasetPrep(
         "ucr_txt_experiment_split",
@@ -67,10 +71,12 @@ def prep_ucr_txt_experiment() -> DatasetPrep:
 
 
 def main() -> int:
+    """Сравнивает reference replica и наш pipeline для двух источников."""
     control_randomness(42)
     device = "cpu"
     model = load_moment_model("large", False, device)
     rows = []
+    # Два источника: сдвинутый .out и корректный экспериментальный txt.
     for prep in (prep_moment_out_header0(), prep_ucr_txt_experiment()):
         tv = prep.values_full_scaled[prep.test_slice]
         tl = prep.labels_full[prep.test_slice]

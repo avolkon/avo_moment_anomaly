@@ -20,6 +20,7 @@ from tests.reference_tutorial_replica import reference_adj_best_f1_on_test
 
 
 def main() -> int:
+    """Сверяет adj_best_f1 референса туториала с нашим pipeline на 198."""
     control_randomness(42)
     device = "cpu"
     s = load_ucr_series(uid=198)

@@ -89,7 +89,9 @@ def test_section7_selection_on_synthetic_val_scores() -> None:
     scores_syn = {k: np.full(n, 0.5, dtype=np.float64) for k in kinds}
     scores_syn["se"][500:510] = 50.0
 
+    # Без вставки на val выбор score не должен давать высокий F1.
     def best_f1(scores_map: dict) -> tuple[float, str]:
+        """Лучший F1 на синтетическом val для карты score по видам."""
         kind, rule = select_best_score_threshold_val(val_y_syn, scores_map)
         s = scores_map[kind]
         pred = (s >= threshold_from_val(s, rule)).astype(np.int64)
@@ -127,6 +129,7 @@ def test_auxiliary_scores_match_test_length() -> None:
     test_len = 78767
     test_y = np.zeros(test_len, dtype=np.int64)
     scores = np.random.default_rng(0).random(test_len)
+    # Каждое вспомогательное преобразование сохраняет len == test_len.
     assert len(_rolling_smooth(scores, 64)) == test_len
     assert len(causal_mad_normalize(scores, 512)) == test_len
     te_ds, _ = downsample_block(scores, test_y, 10)
@@ -151,6 +154,7 @@ def test_overlap_stride128_truncated_series_198() -> None:
     test_sl = slice(ctx["splits"]["test"].start, n_total)
     test_y = labels[test_sl]
     model = load_moment_model("small", False, "cpu")
+    # overlap stride 128 и upsample должны совпасть с длиной test_y.
     scores = overlap_median_recon_scores(
         model, values, labels, test_sl, 128, "cpu", batch_size=16
     )
@@ -183,6 +187,7 @@ def test_protocol_checkpoint_out_header_none_equivalence() -> None:
 
     scaled, labels = load_tutorial_out_series(ensure_out_file(), header="none")
     test_sl = slice(TRAIN_END_MOMENT, len(scaled))
+    # Паритет pipeline и reference на .out без сдвига header.
     model = load_moment_model("large", False, "cpu")
     ours = pipeline_zero_shot_adj_best_f1(scaled, labels, test_sl, model, "cpu", 32)
     ref = reference_adj_best_f1_on_test(
@@ -223,6 +228,7 @@ def test_grid_adj_best_f1_cached_parity() -> None:
     val_map = test_map = {"se": s}
 
     def eval_fn(yt, sc, tau, adj_best_f1_value=None):
+        """Передаёт adj_best_f1_value в evaluate_scores для grid."""
         return evaluate_scores(yt, sc, tau, adj_best_f1_value=adj_best_f1_value)
 
     rows = grid_extended_rows("t", val_map, test_map, y, eval_fn)
@@ -253,6 +259,7 @@ def main() -> int:
     """Точка входа: все тесты и unit_tests.json."""
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     records = []
+    # Последовательный прогон; при падении пишем unit_tests.json и рейзим.
     for name in TEST_CASES:
         fn = globals()[name]
         try:

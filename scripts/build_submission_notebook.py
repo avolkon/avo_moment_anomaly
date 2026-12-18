@@ -11,6 +11,7 @@ OUT = ROOT / "notebooks" / "avo_moment_anomaly_UCR.ipynb"
 BRANCH = "cursor/stage-a-src-and-scripts-de65"
 
 SETUP_CODE = r'''# @title Настройка окружения и импорты
+# Импорты и отображение pandas без обрезки таблиц.
 import json
 import os
 import subprocess
@@ -26,6 +27,7 @@ pd.set_option("display.max_rows", None)
 pd.set_option("display.max_columns", None)
 pd.set_option("display.width", 200)
 
+# Определяем среду Colab по наличию google.colab.
 try:
     import google.colab  # noqa: F401
 
@@ -38,6 +40,7 @@ BRANCH = (
 )
 ROOT = Path.cwd()
 
+# В Colab клонируем или подтягиваем ветку репозитория.
 if IN_COLAB:
     if not (ROOT / "src").is_dir():
         if (ROOT / "avo_moment_anomaly").is_dir():
@@ -66,6 +69,7 @@ if IN_COLAB:
         ],
     )
 
+# Пакет src должен быть импортируем из корня репо.
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -102,6 +106,7 @@ def show_df(df: pd.DataFrame, title: str = "") -> None:
     print(df.to_string(index=False))
 
 
+# Устройство, сид и фиксированный run_config из results/.
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 control_randomness(42)
 print_versions()
@@ -114,6 +119,7 @@ print("config_sha256 (начало):", SHA_START)
 
 
 def md_cell(text: str) -> dict:
+    """Формирует словарь markdown-ячейки ноутбука."""
     return {
         "cell_type": "markdown",
         "metadata": {},
@@ -122,6 +128,7 @@ def md_cell(text: str) -> dict:
 
 
 def code_cell(text: str) -> dict:
+    """Формирует словарь кодовой ячейки ноутбука."""
     lines = text.strip("\n").split("\n")
     return {
         "cell_type": "code",
@@ -133,6 +140,7 @@ def code_cell(text: str) -> dict:
 
 
 def build() -> dict:
+    """Собирает список ячеек сдаточного ноутбука без setup-блока."""
     cells = []
 
     cells.append(md_cell(
@@ -151,16 +159,19 @@ def build() -> dict:
     ))
     cells.append(code_cell(
         "# @title Таблица EDA по 8 рядам\n"
+        "# Сводная таблица длин и долей аномалий по манифесту.\n"
         "eda_df = eda_panel_summary_table()\n"
         "show_df(eda_df, \"Сводка рядов UCR\")"
     ))
     cells.append(code_cell(
         "# @title Проверки качества данных (fit)\n"
+        "# Диагностика NaN, z-хвостов и IQR только на fit-участке.\n"
         "dq_df = eda_data_quality_table()\n"
         "show_df(dq_df, \"Качество данных по fit, 8 рядов\")"
     ))
     cells.append(code_cell(
         "# @title Визуализация ряда 198\n"
+        "# График ряда 198 с границами fit / val / test.\n"
         "ctx = prepare_series_context(198, main_series=True)\n"
         "plot_series_198_splits(ctx['values'], ctx['labels'], ctx['series'].anomaly)\n"
         "plt.show()"
@@ -198,6 +209,7 @@ def build() -> dict:
     ))
     cells.append(code_cell(
         "# @title Контрольная точка (4 варианта)\n"
+        "# Четыре варианта чтения .out и официального txt.\n"
         "df_proto = run_protocol_checkpoints(\n"
         "    model_size=\"large\", device=DEVICE, batch_size=32, seed=42,\n"
         ")\n"
@@ -205,6 +217,7 @@ def build() -> dict:
     ))
     cells.append(code_cell(
         "# @title Формы окон 198 (fit / val / test)\n"
+        "# Число окон длины 512 при stride fit=128 и test=512.\n"
         "show_df(window_tensor_summary_198(), \"Тензоры окон, stride fit=128 test=512\")"
     ))
     cells.append(md_cell(
@@ -243,6 +256,7 @@ def build() -> dict:
     ))
     cells.append(code_cell(
         "# @title Полный прогон (GPU)\n"
+        "# Единый pipeline; хеш конфига до и после для воспроизводимости.\n"
         "CONFIG = load_run_config(CONFIG_PATH)\n"
         "artifacts = run_full_pipeline(CONFIG, dry_run=False)\n"
         "SHA_END = verify_config_sha256(CONFIG)\n"
@@ -253,11 +267,13 @@ def build() -> dict:
     cells.append(md_cell("## 3. Бейзлайны B0–B2\n\nМы сравниваем z-score, скользящее среднее и Isolation Forest; BB = B2 по val с синтетической вставкой."))
     cells.append(code_cell(
         "# @title Метрики бейзлайнов и выбор BB\n"
+        "# Таблицы метрик B0–B2 и выбора лучшего бейзлайна на val.\n"
         "show_df(pd.read_csv(RESULTS_DIR / \"metrics_main.csv\"))\n"
         "show_df(pd.read_csv(RESULTS_DIR / \"bb_selection_val.csv\"), \"Выбор на val\")"
     ))
     cells.append(code_cell(
         "# @title Скор лучшего бейзлайна на тесте\n"
+        "# Порог τ с val-max и график скора BB на тесте 198.\n"
         "ctx = prepare_series_context(198, main_series=True)\n"
         "bb = CONFIG.get(\"best_baseline\", \"B2_isolation_forest\")\n"
         "scores = compute_baseline_scores(bb, ctx[\"values\"], ctx[\"splits\"][\"fit\"])\n"
@@ -287,11 +303,13 @@ def build() -> dict:
     cells.append(md_cell("## 4. Zero-shot MOMENT-large\n\nМы оцениваем реконструкцию без дообучения и строим обязательные панели окон."))
     cells.append(code_cell(
         "# @title Метрики zero-shot\n"
+        "# Строка metrics_main для MOMENT_large_zero_shot.\n"
         "main = pd.read_csv(RESULTS_DIR / \"metrics_main.csv\")\n"
         "show_df(main[main[\"method\"]==\"MOMENT_large_zero_shot\"])"
     ))
     cells.append(code_cell(
         "# @title Панели реконструкции (ZS)\n"
+        "# Окна вокруг размеченной аномалии, zero-shot без дообучения.\n"
         "ctx = prepare_series_context(198, main_series=True)\n"
         "if torch.cuda.is_available():\n"
         "    torch.cuda.empty_cache()\n"
@@ -325,16 +343,19 @@ def build() -> dict:
     cells.append(md_cell("## 5. Fine-tuning (linear probing)\n\nМы дообучаем только голову реконструкции и сравниваем с zero-shot."))
     cells.append(code_cell(
         "# @title Кривые обучения\n"
+        "# train_loss и val_mse по эпохам linear probing на 198.\n"
         "plot_ft_history()\n"
         "plt.show()"
     ))
     cells.append(code_cell(
         "# @title ZS vs FT на ряде 198\n"
+        "# Сравнение строк MOMENT zero-shot и fine-tuned в metrics_main.\n"
         "main = pd.read_csv(RESULTS_DIR / \"metrics_main.csv\")\n"
         "show_df(main[main[\"method\"].str.contains(\"MOMENT\")])"
     ))
     cells.append(code_cell(
         "# @title Скор FT (SE) на тесте ряда 198\n"
+        "# Скор SE fine-tuned из npz и порог tau_ft с val.\n"
         "ctx = prepare_series_context(198, main_series=True)\n"
         "npz = np.load(RESULTS_DIR / \"moment_test_scores_198.npz\")\n"
         "plot_moment_scores_test(\n"
@@ -371,6 +392,7 @@ def build() -> dict:
     ))
     cells.append(code_cell(
         "# @title Панель и significance\n"
+        "# Панель из 8 рядов, Holm, LOO и столбчатая диаграмма AUC-PR.\n"
         "show_df(pd.read_csv(RESULTS_DIR / \"metrics_panel.csv\"))\n"
         "show_df(pd.read_csv(RESULTS_DIR / \"significance.csv\"))\n"
         "show_df(pd.read_csv(RESULTS_DIR / \"sensitivity_loo.csv\"))\n"
@@ -402,12 +424,14 @@ def build() -> dict:
     ))
     cells.append(code_cell(
         "# @title Сетка score×порог и рабочая точка\n"
+        "# Выбор на val, рабочая точка и вспомогательные extended-строки.\n"
         "show_df(pd.read_csv(RESULTS_DIR / \"extended_selected.csv\"))\n"
         "show_df(pd.read_csv(RESULTS_DIR / \"working_point.csv\"))\n"
         "show_df(pd.read_csv(RESULTS_DIR / \"extended_auxiliary.csv\"))"
     ))
     cells.append(code_cell(
         "# @title Вспомогательные группы (extended_*.csv)\n"
+        "# Печать всех CSV extended_* из каталога results.\n"
         "for p in sorted(RESULTS_DIR.glob(\"extended_*.csv\")):\n"
         "    print(\"\\n\", p.name)\n"
         "    show_df(pd.read_csv(p))"
@@ -440,6 +464,7 @@ def build() -> dict:
     ))
     cells.append(code_cell(
         "# @title Время прогона и config_sha256\n"
+        "# Оценка и факт времени, лимит бюджета и git_commit из manifest.\n"
         "with open(RESULTS_DIR / \"run_budget_summary.json\", encoding=\"utf-8\") as fh:\n"
         "    budget = json.load(fh)\n"
         "est_s = budget.get(\"estimate_seconds\", budget.get(\"total_seconds\", 0.0))\n"
@@ -494,6 +519,7 @@ def build() -> dict:
 
 
 def main() -> int:
+    """Записывает ноутбук на диск, вставляя setup после заголовка."""
     nb = build()
     first_code = nb["cells"][1] if nb["cells"][0]["cell_type"] == "markdown" else None
     # insert setup as second cell after title

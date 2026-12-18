@@ -31,6 +31,7 @@ def print_tables(dfs: dict) -> None:
 
 
 def main() -> int:
+    """CLI: загрузка конфига и запуск run_full_pipeline с печатью таблиц."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default=str(RESULTS_DIR / "run_config.json"))
     parser.add_argument("--dry-run", action="store_true")
