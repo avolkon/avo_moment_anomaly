@@ -147,14 +147,17 @@ def scan_python(path: Path) -> list[Violation]:
     return out
 
 
-def scan_notebook() -> list[Violation]:
-    """Сканирует кодовые ячейки сдаточного ноутбука."""
+def scan_notebook_file(nb_path: Path) -> list[Violation]:
+    """Сканирует кодовые ячейки одного .ipynb."""
     out: list[Violation] = []
-    if not NB_PATH.is_file():
-        out.append(Violation("notebook", str(NB_PATH), "", "файл не найден"))
+    if not nb_path.is_file():
+        out.append(Violation("notebook", str(nb_path), "", "файл не найден"))
         return out
-    nb = json.loads(NB_PATH.read_text(encoding="utf-8"))
-    rel = str(NB_PATH.relative_to(ROOT))
+    nb = json.loads(nb_path.read_text(encoding="utf-8"))
+    try:
+        rel = str(nb_path.relative_to(ROOT))
+    except ValueError:
+        rel = str(nb_path)
     for idx, cell in enumerate(nb.get("cells", []), start=1):
         if cell.get("cell_type") != "code":
             continue
@@ -210,6 +213,11 @@ def scan_notebook() -> list[Violation]:
                         )
     # Все code-ячейки ноутбука обойдены.
     return out
+
+
+def scan_notebook() -> list[Violation]:
+    """Сканирует кодовые ячейки сдаточного ноутбука."""
+    return scan_notebook_file(NB_PATH)
 
 
 def collect_violations() -> list[Violation]:

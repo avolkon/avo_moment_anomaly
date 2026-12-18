@@ -3,6 +3,7 @@
 # Порог файла: len(comments) >= len(code)//10; иначе BAD.
 # Тело функции: при >=6 строк кода — минимум один # на ~10 строк.
 import ast, glob, io, re, sys, tokenize
+from pathlib import Path
 from collections import Counter
 
 _TEMPLATE = re.compile(
@@ -48,19 +49,39 @@ def code_lines(src):
                 if l not in doc: code.add(l)
     return t, com, code
 
-bad = 0
-files = sorted(glob.glob('src/*.py') + glob.glob('scripts/*.py'))
-for f in files:
-    src = open(f, encoding='utf-8').read(); t, com, code = code_lines(src)
-    n = len(code); c = len(com); need = n // 10
-    fn_bad = []
-    for fn in ast.walk(t):
-        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            rng = set(range(fn.lineno + 1, fn.end_lineno + 1))
-            body_code = len(rng & code); body_com = len(rng & com)
-            if body_code >= 6 and body_com < max(1, body_code // 10):
-                fn_bad.append(f"{fn.name}({body_code}/{body_com})")
-    ok = c >= need and not fn_bad
-    bad += (not ok)
-    print(f"{'OK ' if ok else 'BAD'} {f}: code={n} comments={c} need>={need} fn_bad={fn_bad[:6]}{'...' if len(fn_bad)>6 else ''}")
-print('BAD files:', bad); sys.exit(1 if bad else 0)
+def main() -> int:
+    """Проверяет плотность комментариев в src/ и scripts/."""
+    bad = 0
+    root = Path(__file__).resolve().parents[1]
+    files = sorted(
+        glob.glob(str(root / "src" / "*.py"))
+        + glob.glob(str(root / "scripts" / "*.py"))
+    )
+    for f in files:
+        src = open(f, encoding="utf-8").read()
+        t, com, code = code_lines(src)
+        n = len(code)
+        c = len(com)
+        need = n // 10
+        fn_bad = []
+        for fn in ast.walk(t):
+            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                rng = set(range(fn.lineno + 1, fn.end_lineno + 1))
+                body_code = len(rng & code)
+                body_com = len(rng & com)
+                if body_code >= 6 and body_com < max(1, body_code // 10):
+                    fn_bad.append(f"{fn.name}({body_code}/{body_com})")
+        ok = c >= need and not fn_bad
+        bad += not ok
+        tag = "OK " if ok else "BAD"
+        fb = fn_bad[:6]
+        tail = "..." if len(fn_bad) > 6 else ""
+        print(
+            f"{tag} {f}: code={n} comments={c} need>={need} fn_bad={fb}{tail}"
+        )
+    print("BAD files:", bad)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

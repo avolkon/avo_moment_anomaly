@@ -72,6 +72,7 @@ def _extract_txt_from_zip(zip_path: Path, entry: dict) -> None:
 
 def _prompt_manual_missing(missing: list[str]) -> None:
     """Просит пользователя загрузить файлы вручную (Colab или DATA_DIR)."""
+    # Ручной резерв: upload в Colab или копирование в DATA_DIR.
     print("Не удалось получить файлы автоматически. Нужны:")
     for name in missing:
         print("  -", name)
@@ -102,6 +103,147 @@ def _verify_manifest_row(entry: dict, path: Path) -> bool:
     return _sha256_file(path) == entry["sha256"]
 
 
+def _dataset_targets() -> tuple[list, Path, dict, Path]:
+    """Список целей загрузки (8 txt + .out), zip и пути."""
+    # Девять файлов: восемь txt из манифеста и один .out MOMENT.
+    out_entry = {
+        "file": OUT_BASENAME,
+        "sha256": OUT_FILE_SHA256,
+        "kind": "moment_out",
+    }
+    targets: list[tuple[dict, Path, list[tuple[str, str]]]] = []
+    zip_path = DATA_DIR / "UCR_TimeSeriesAnomalyDatasets2021.zip"
+    for entry in UCR_MANIFEST:
+        targets.append(
+            (
+                entry,
+                UCR_DATA_DIR / entry["file"],
+                [
+                    ("archive", ARCHIVE_URL),
+                    ("archive_mirror", ARCHIVE_MIRROR_URL),
+                ],
+            )
+        )
+    out_path = MOMENT_OUT_PATH
+    targets.append(
+        (
+            out_entry,
+            out_path,
+            [
+                ("moment_github", OUT_URL_PRIMARY),
+                ("moment_pin", OUT_URL_MIRROR),
+            ],
+        )
+    )
+    return targets, zip_path, out_entry, out_path
+
+
+def _auto_download_datasets(
+    targets: list,
+    zip_path: Path,
+    out_entry: dict,
+    out_path: Path,
+    rows: list[dict],
+) -> None:
+    """Скачивает архив UCR и .out, извлекает txt при необходимости."""
+    # Сеть: основной URL, зеркало и повторные попытки в _try_download.
+    need_zip = any(
+        not _verify_manifest_row(e, p)
+        for e, p, _ in targets
+        if e.get("kind") != "moment_out"
+    )
+    if need_zip and (
+        not zip_path.is_file()
+        or _sha256_file(zip_path) != ARCHIVE_SHA256
+    ):
+        src = _try_download(
+            [("archive", ARCHIVE_URL), ("mirror", ARCHIVE_MIRROR_URL)],
+            zip_path,
+        )
+        rows.append(
+            {
+                "file": zip_path.name,
+                "source": src,
+                "bytes": zip_path.stat().st_size,
+                "sha256_ok": _sha256_file(zip_path) == ARCHIVE_SHA256,
+            }
+        )
+    if zip_path.is_file():
+        for entry in UCR_MANIFEST:
+            _extract_txt_from_zip(zip_path, entry)
+    if not _verify_manifest_row(out_entry, out_path):
+        src = _try_download(
+            [
+                ("moment_github", OUT_URL_PRIMARY),
+                ("moment_pin", OUT_URL_MIRROR),
+            ],
+            out_path,
+        )
+        rows.append(
+            {
+                "file": out_entry["file"],
+                "source": src,
+                "bytes": out_path.stat().st_size,
+                "sha256_ok": _verify_manifest_row(out_entry, out_path),
+            }
+        )
+
+
+def _resolve_missing_files(targets: list, rows: list[dict]) -> None:
+    """Ручная загрузка или ошибка, если sha256 не совпали."""
+    # После ручной загрузки повторно сверяем все девять путей.
+    missing = [
+        entry["file"]
+        for entry, path, _ in targets
+        if not _verify_manifest_row(entry, path)
+    ]
+    if not missing:
+        return
+    _prompt_manual_missing(missing)
+    missing = [
+        e["file"]
+        for e, p, _ in targets
+        if not _verify_manifest_row(e, p)
+    ]
+    if missing:
+        raise FileNotFoundError(
+            "После ручной загрузки всё ещё нет: " + ", ".join(missing)
+        )
+    for entry, path, _ in targets:
+        rows.append(
+            {
+                "file": entry["file"],
+                "source": "manual",
+                "bytes": path.stat().st_size,
+                "sha256_ok": True,
+            }
+        )
+
+
+def _dataset_status_dataframe(
+    targets: list, rows: list[dict]
+) -> pd.DataFrame:
+    """Итоговая таблица по всем девяти файлам."""
+    # Итог для ячейки: source, bytes и sha256_ok по каждому файлу.
+    final_rows: list[dict] = []
+    for entry, path, _ in targets:
+        ok = _verify_manifest_row(entry, path)
+        prior = [r for r in rows if r.get("file") == entry["file"]]
+        if prior:
+            source = prior[-1]["source"]
+        else:
+            source = "cache" if ok else "missing"
+        final_rows.append(
+            {
+                "file": entry["file"],
+                "source": source,
+                "bytes": path.stat().st_size if path.is_file() else 0,
+                "sha256_ok": ok,
+            }
+        )
+    return pd.DataFrame(final_rows)
+
+
 def ensure_dataset_files(
     force_manual: bool = False,
     simulate_skip_network: bool = False,
@@ -117,112 +259,32 @@ def ensure_dataset_files(
     UCR_DATA_DIR.mkdir(parents=True, exist_ok=True)
     MOMENT_OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     rows: list[dict] = []
-
-    out_entry = {
-        "file": OUT_BASENAME,
-        "sha256": OUT_FILE_SHA256,
-        "kind": "moment_out",
-    }
-    targets: list[tuple[dict, Path, list[tuple[str, str]]]] = []
-
-    zip_path = DATA_DIR / "UCR_TimeSeriesAnomalyDatasets2021.zip"
-    for entry in UCR_MANIFEST:
-        targets.append(
-            (
-                entry,
-                UCR_DATA_DIR / entry["file"],
-                [("archive", ARCHIVE_URL), ("archive_mirror", ARCHIVE_MIRROR_URL)],
-            )
-        )
-
-    out_path = MOMENT_OUT_PATH
-    targets.append(
-        (
-            out_entry,
-            out_path,
-            [("moment_github", OUT_URL_PRIMARY), ("moment_pin", OUT_URL_MIRROR)],
-        )
-    )
+    # Кэш: уже проверенные файлы не перекачиваем.
+    targets, zip_path, out_entry, out_path = _dataset_targets()
 
     if not force_manual and not simulate_skip_network:
-        need_zip = any(
-            not _verify_manifest_row(e, p)
-            for e, p, _ in targets
-            if e.get("kind") != "moment_out"
+        _auto_download_datasets(
+            targets, zip_path, out_entry, out_path, rows
         )
-        if need_zip and (
-            not zip_path.is_file()
-            or _sha256_file(zip_path) != ARCHIVE_SHA256
-        ):
-            src = _try_download(
-                [("archive", ARCHIVE_URL), ("mirror", ARCHIVE_MIRROR_URL)],
-                zip_path,
-            )
-            rows.append(
-                {
-                    "file": zip_path.name,
-                    "source": src,
-                    "bytes": zip_path.stat().st_size,
-                    "sha256_ok": _sha256_file(zip_path) == ARCHIVE_SHA256,
-                }
-            )
-        if zip_path.is_file():
-            for entry in UCR_MANIFEST:
-                _extract_txt_from_zip(zip_path, entry)
-
-        if not _verify_manifest_row(out_entry, out_path):
-            src = _try_download(
-                [("moment_github", OUT_URL_PRIMARY), ("moment_pin", OUT_URL_MIRROR)],
-                out_path,
-            )
-            rows.append(
-                {
-                    "file": out_entry["file"],
-                    "source": src,
-                    "bytes": out_path.stat().st_size,
-                    "sha256_ok": _verify_manifest_row(out_entry, out_path),
-                }
-            )
-
-    missing: list[str] = []
-    for entry, path, _ in targets:
-        ok = _verify_manifest_row(entry, path)
-        if ok:
-            src = "cache"
-            if not any(r.get("file") == entry["file"] for r in rows):
+    else:
+        for entry, path, _ in targets:
+            if _verify_manifest_row(entry, path) and not any(
+                r.get("file") == entry["file"] for r in rows
+            ):
                 rows.append(
                     {
                         "file": entry["file"],
-                        "source": src,
+                        "source": "cache",
                         "bytes": path.stat().st_size,
                         "sha256_ok": True,
                     }
                 )
-            continue
-        missing.append(entry["file"])
 
-    if missing:
-        _prompt_manual_missing(missing)
-        missing = [
-            e["file"]
-            for e, p, _ in targets
-            if not _verify_manifest_row(e, p)
-        ]
-        if missing:
-            raise FileNotFoundError(
-                "После ручной загрузки всё ещё нет: " + ", ".join(missing)
-            )
-        for entry, path, _ in targets:
-            rows.append(
-                {
-                    "file": entry["file"],
-                    "source": "manual",
-                    "bytes": path.stat().st_size,
-                    "sha256_ok": True,
-                }
-            )
-
-    df = pd.DataFrame(rows).drop_duplicates(subset=["file"], keep="last")
-    print("Статус загрузки данных:")
+    _resolve_missing_files(targets, rows)
+    df = _dataset_status_dataframe(targets, rows)
+    print("Итоговая таблица (9 файлов):")
     show_df(df)
+    if not df["sha256_ok"].all():
+        bad = df.loc[~df["sha256_ok"], "file"].tolist()
+        raise FileNotFoundError("Не прошли sha256: " + ", ".join(bad))
     return df
