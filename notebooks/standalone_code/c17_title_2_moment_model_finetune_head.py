@@ -14,7 +14,6 @@ def finetune_head(model, train_ds: WindowDataset, val_ds: WindowDataset, values:
     Возвращает:
         FTResult с историей и путём к лучшим весам.
     """
-    from momentfm.utils.masking import Masking
     if device is None:
         device = 'cuda' if torch.cuda.is_available() else 'cpu'
     model.train()

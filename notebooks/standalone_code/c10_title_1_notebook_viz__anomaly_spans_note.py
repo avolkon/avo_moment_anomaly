@@ -72,7 +72,7 @@ def window_tensor_summary_198() -> pd.DataFrame:
         rows.append({'part': part_name, 'n_windows': n_win, 'x_shape': str(x_shapes.pop() if len(x_shapes) == 1 else x_shapes), 'input_mask_mean_frac': float(np.mean(mask_fracs))})
     return pd.DataFrame(rows)
 
-def plot_series_198_splits(values: np.ndarray, labels: np.ndarray, anomaly: tuple[int, int], save_path: Path | None=None) -> plt.Figure:
+def plot_series_198_splits(values: np.ndarray, labels: np.ndarray, anomaly: tuple[int, int]) -> plt.Figure:
     """График ряда 198 с границами fit/val/test и аномалией."""
     fig, ax = plt.subplots(figsize=(14, 4))
     x = np.arange(len(values))
@@ -85,11 +85,9 @@ def plot_series_198_splits(values: np.ndarray, labels: np.ndarray, anomaly: tupl
     ax.set_xlabel('индекс точки')
     ax.legend(loc='upper right', fontsize=8)
     fig.tight_layout()
-    if save_path:
-        fig.savefig(save_path, dpi=120)
     return fig
 
-def plot_baseline_scores_test(values: np.ndarray, scores: np.ndarray, test_slice: slice, anomaly: tuple[int, int], tau: float, title: str, save_path: Path | None=None) -> plt.Figure:
+def plot_baseline_scores_test(values: np.ndarray, scores: np.ndarray, test_slice: slice, anomaly: tuple[int, int], tau: float, title: str) -> plt.Figure:
     """Скор бейзлайна на тесте с порогом."""
     fig, ax = plt.subplots(figsize=(12, 3))
     sl = test_slice
@@ -109,10 +107,8 @@ def plot_baseline_scores_test(values: np.ndarray, scores: np.ndarray, test_slice
     ax.legend(lines1 + lines2, labels1 + labels2, loc='upper right', fontsize=8)
     ax.set_title(title)
     fig.tight_layout()
-    if save_path:
-        fig.savefig(save_path, dpi=120)
     return fig
 
-def plot_moment_scores_test(values: np.ndarray, scores: np.ndarray, test_slice: slice, labels: np.ndarray, anomaly: tuple[int, int], tau: float, title: str, save_path: Path | None=None) -> plt.Figure:
+def plot_moment_scores_test(values: np.ndarray, scores: np.ndarray, test_slice: slice, labels: np.ndarray, anomaly: tuple[int, int], tau: float, title: str) -> plt.Figure:
     """Скор MOMENT (SE) на тесте с меткой аномалии и порогом val-max."""
-    return plot_baseline_scores_test(values, scores, test_slice, anomaly, tau, title, save_path)
+    return plot_baseline_scores_test(values, scores, test_slice, anomaly, tau, title)

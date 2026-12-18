@@ -5,7 +5,6 @@ def _write_group_csv(group: str, rows: list) -> None:
 
 def _log_aux_error(errors: list, group: str, exc: BaseException) -> None:
     '''Ошибка группы auxiliary только в памяти.'''
-    import traceback
     errors.append({
         "group": group,
         "error": str(exc),

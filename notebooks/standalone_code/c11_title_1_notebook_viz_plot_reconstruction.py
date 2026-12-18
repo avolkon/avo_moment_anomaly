@@ -1,5 +1,5 @@
 # @title §1: визуализация рядов и панели AUC-PR
-def plot_reconstruction_windows(model, values: np.ndarray, labels: np.ndarray, test_slice: slice, device: str, window_starts: Sequence[int], save_path: Path | None=None) -> plt.Figure:
+def plot_reconstruction_windows(model, values: np.ndarray, labels: np.ndarray, test_slice: slice, device: str, window_starts: Sequence[int]) -> plt.Figure:
     """Панель окон: наблюдение, реконструкция, score SE с метками аномалии."""
     ds = WindowDataset(values, labels, test_slice, stride=512)
     recon = reconstruct_part(model, ds, batch_size=16, device=device)
@@ -41,11 +41,9 @@ def plot_reconstruction_windows(model, values: np.ndarray, labels: np.ndarray, t
         ax_s.set_title('score + метка', fontsize=9)
     fig.suptitle('Реконструкция MOMENT на тестовых окнах')
     fig.tight_layout()
-    if save_path:
-        fig.savefig(save_path, dpi=120)
     return fig
 
-def plot_reconstruction_windows_demo(values: np.ndarray, labels: np.ndarray, test_slice: slice, window_starts: Sequence[int], save_path: Path | None=None) -> plt.Figure:
+def plot_reconstruction_windows_demo(values: np.ndarray, labels: np.ndarray, test_slice: slice, window_starts: Sequence[int]) -> plt.Figure:
     """Демо-панель без GPU: реконструкция = ряд + шум, score = |x-r|."""
     test_x = values[test_slice]
     test_lab = labels[test_slice]
@@ -75,11 +73,9 @@ def plot_reconstruction_windows_demo(values: np.ndarray, labels: np.ndarray, tes
         ax_s.set_title('score + метка', fontsize=9)
     fig.suptitle('Демо: панели реконструкции (CPU)')
     fig.tight_layout()
-    if save_path:
-        fig.savefig(save_path, dpi=120)
     return fig
 
-def plot_panel_aucpr_bars(df_panel: pd.DataFrame, save_path: Path | None=None) -> plt.Figure:
+def plot_panel_aucpr_bars(df_panel: pd.DataFrame) -> plt.Figure:
     """Столбчатая диаграмма AUC-PR по рядам панели."""
     methods = ['MOMENT_large_zero_shot', 'MOMENT_large_head_ft', 'B2_isolation_forest']
     pivot = df_panel.pivot(index='series_id', columns='method', values='auc_pr')
@@ -89,22 +85,24 @@ def plot_panel_aucpr_bars(df_panel: pd.DataFrame, save_path: Path | None=None) -
     ax.set_title('AUC-PR на тесте по рядам панели')
     ax.set_ylabel('AUC-PR')
     fig.tight_layout()
-    if save_path:
-        fig.savefig(save_path, dpi=120)
     return fig
 
-def plot_working_point_scores(values: np.ndarray, scores: np.ndarray, test_slice: slice, anomaly: tuple[int, int], tau: float, title: str, save_path: Path | None=None) -> plt.Figure:
+def plot_working_point_scores(values: np.ndarray, scores: np.ndarray, test_slice: slice, anomaly: tuple[int, int], tau: float, title: str) -> plt.Figure:
     """График выбранного score и порога (рабочая точка раздела 7)."""
-    return plot_baseline_scores_test(values, scores, test_slice, anomaly, tau, title, save_path)
+    return plot_baseline_scores_test(values, scores, test_slice, anomaly, tau, title)
 
 def notebook_demo_plots_cpu() -> None:
     """Быстрая отрисовка на CPU для проверки синтаксиса (без GPU-прогона)."""
     ctx = prepare_series_context(198, main_series=True)
-    plot_series_198_splits(ctx['values'], ctx['labels'], ctx['series'].anomaly, save_path=DATA_DIR / '_notebook_demo_series198.png')
+    plot_series_198_splits(ctx['values'], ctx['labels'], ctx['series'].anomaly)
     a0, _ = ctx['series'].anomaly
     starts = [a0 - 256, a0, a0 + 256, a0 + 512]
-    plot_reconstruction_windows_demo(ctx['values'], ctx['labels'], ctx['splits']['test'], starts, save_path=DATA_DIR / '_notebook_demo_recon_panels.png')
+    plot_reconstruction_windows_demo(ctx['values'], ctx['labels'], ctx['splits']['test'], starts)
     rng = np.random.default_rng(0)
     fake_scores = rng.exponential(0.1, size=ctx['splits']['test'].stop - ctx['splits']['test'].start)
-    plot_moment_scores_test(ctx['values'], fake_scores, ctx['splits']['test'], ctx['labels'], ctx['series'].anomaly, tau=float(np.max(fake_scores[ctx['splits']['val'].stop - ctx['splits']['val'].start:])), title='Демо: FT score на тесте', save_path=DATA_DIR / '_notebook_demo_ft_scores.png')
+    plot_moment_scores_test(
+        ctx['values'], fake_scores, ctx['splits']['test'], ctx['labels'], ctx['series'].anomaly,
+        tau=float(np.max(fake_scores[ctx['splits']['val'].stop - ctx['splits']['val'].start:])),
+        title='Демо: FT score на тесте',
+    )
     plt.close('all')

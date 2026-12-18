@@ -192,12 +192,6 @@ def main() -> int:
         _pipeline_helpers_cell(),
     )
     write_cell(
-        "c14a_title_2_adjbestf1_adjust_predicts.py",
-        "§2: adjusted best F1 и point adjustment (fallback)",
-        _russian_adj_cell(),
-    )
-
-    write_cell(
         "c30_title_s3_бейзлайны_функции.py",
         "§3: бейзлайны B0–B2 — z-score, скользящее среднее, Isolation Forest",
         strip_title(read("c21_title_lib_baselines_score_b0_zscore_scor.py")),
@@ -276,6 +270,9 @@ def main() -> int:
     _retitle_legacy_cells()
 
     md = json.loads(MANIFEST.read_text(encoding="utf-8"))["markdown_texts"]
+    from standalone_markdown import S1_CONCLUSIONS, S2_CONCLUSIONS
+    md["s1_conclusions"] = S1_CONCLUSIONS
+    md["s2_conclusions"] = S2_CONCLUSIONS
     md["data_intro"] = (
         "### Загрузка данных\n\n"
         "Сначала пробуем скачать официальный архив UCR и файл `.out` туториала MOMENT "
@@ -284,28 +281,6 @@ def main() -> int:
         "sha256 с манифестом — дальнейшие метрики считаются только при полном совпадении."
     )
     md.update({
-        "md_s3_baselines_code": (
-            "Ниже задаём три классических скора на ряде 198, выбираем лучший бейзлайн "
-            "по AUC-PR на val с синтетической аномалией и считаем метрики на тесте при "
-            "пороге τ с validation."
-        ),
-        "md_s4_zs_code": (
-            "Подключаем веса MOMENT-large без дообучения, считаем точечную SE на окнах "
-            "теста и сравниваем с порогом по максимуму SE на val."
-        ),
-        "md_s5_ft_code": (
-            "Замораживаем энкодер, обучаем только голову реконструкции на окнах fit и "
-            "сверяем метрики FT с zero-shot на том же ряде 198."
-        ),
-        "md_s6_stats": (
-            "Повторяем сравнение на восьми рядах панели: для каждого ряда дообучаем голову "
-            "на 10 эпох, затем считаем парные разности AUC-PR и поправку Холма для двух "
-            "основных сравнений."
-        ),
-        "md_s7_grid": (
-            "Перебираем варианты скора и правила порога на ряде 198; рабочую точку выбираем "
-            "только по F1 на val с синтетической аномалией."
-        ),
         "md_s7_aux": (
             "Дополнительно проверяем сглаживание, MAD, событийные метрики, VUS, даунсэмплинг "
             "и discord на панели — каждая группа ниже с отдельным расчётом."
@@ -339,7 +314,6 @@ def main() -> int:
         {"markdown": "s2_intro"},
         {"code": "c13_title_2_windows_window_starts_windows_wi.py"},
         {"code": "c14_title_2_windows_stitch_scores_fixed_wind.py"},
-        {"code": "c14a_title_2_adjbestf1_adjust_predicts.py"},
         {"code": "c15_title_2_metrics__point_metrics__pa_metri.py"},
         {"code": "c16_title_2_moment_model_momentmodelcache_mo.py"},
         {"code": "c17_title_2_moment_model_finetune_head.py"},
@@ -349,33 +323,28 @@ def main() -> int:
         {"markdown": "s2_conclusions"},
         {"code": "c04b_title_окна_dry_run_и_метрики_moment.py"},
         {"markdown": "s3_intro"},
-        {"markdown": "md_s3_baselines_code"},
         {"code": "c30_title_s3_бейзлайны_функции.py"},
         {"code": "c31_title_s3_бейзлайны_расчёт.py"},
         {"code": "c32_title_s3_бейзлайны_график_bb.py"},
         {"markdown": "s3_conclusions"},
         {"markdown": "s4_intro"},
-        {"markdown": "md_s4_zs_code"},
         {"code": "c40_title_s4_zero_shot_расчёт.py"},
         {"code": "c41_title_s4_zero_shot_таблица.py"},
         {"code": "c42_title_s4_панели_реконструкции.py"},
         {"markdown": "s4_conclusions"},
         {"markdown": "s5_intro"},
-        {"markdown": "md_s5_ft_code"},
         {"code": "c50_title_s5_fine_tuning.py"},
         {"code": "c51_title_s5_кривые_обучения.py"},
         {"code": "c52_title_s5_сравнение_zs_ft.py"},
         {"code": "c53_title_s5_график_ft.py"},
         {"markdown": "s5_conclusions"},
         {"markdown": "s6_intro"},
-        {"markdown": "md_s6_stats"},
         {"code": "c60_title_s6_статистика_панели.py"},
         {"code": "c61_title_s6_вспомогательные_ряд_198.py"},
         {"code": "c62_title_s6_панель_расчёт.py"},
         {"code": "c63_title_s6_панель_график.py"},
         {"markdown": "s6_conclusions"},
         {"markdown": "s7_intro"},
-        {"markdown": "md_s7_grid"},
         {"code": "c70_title_s7_сетка_скор_порог.py"},
         {"markdown": "md_s7_aux"},
         {"code": "c71_title_s7_aux_общие_функции.py"},
@@ -586,12 +555,13 @@ plt.show()
 def _s7_extended_run() -> str:
     return """
 def eval_fn_198(y, s, tau, adj_best_f1_value=None):
-  return evaluate_scores(
-      y, s, tau,
-      anomaly_global=ctx_198['series'].anomaly,
-      test_start=ctx_198['splits']['test'].start,
-      adj_best_f1_value=adj_best_f1_value,
-  )
+    '''Считает метрики детекции для ряда 198 через evaluate_scores.'''
+    return evaluate_scores(
+        y, s, tau,
+        anomaly_global=ctx_198['series'].anomaly,
+        test_start=ctx_198['splits']['test'].start,
+        adj_best_f1_value=adj_best_f1_value,
+    )
 
 t_ext = time.perf_counter()
 set_context('extended_section7', 198)
@@ -721,7 +691,6 @@ NOTEBOOK_ARTIFACTS['run_manifest'] = {
     'actual_seconds': actual,
     'dry_run': dry_run,
 }
-from pprint import pformat
 print(pformat(NOTEBOOK_ARTIFACTS['run_budget_summary']))
 print('config_sha256 (конец):', NOTEBOOK_ARTIFACTS['run_manifest']['config_sha256'])
 """

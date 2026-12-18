@@ -116,12 +116,13 @@ def interleaved_scores_part(model, dataset: WindowDataset, batch_size: int=32, d
 
 
 def eval_fn_198(y, s, tau, adj_best_f1_value=None):
-  return evaluate_scores(
-      y, s, tau,
-      anomaly_global=ctx_198['series'].anomaly,
-      test_start=ctx_198['splits']['test'].start,
-      adj_best_f1_value=adj_best_f1_value,
-  )
+    '''Считает метрики детекции для ряда 198 через evaluate_scores.'''
+    return evaluate_scores(
+        y, s, tau,
+        anomaly_global=ctx_198['series'].anomaly,
+        test_start=ctx_198['splits']['test'].start,
+        adj_best_f1_value=adj_best_f1_value,
+    )
 
 t_ext = time.perf_counter()
 set_context('extended_section7', 198)

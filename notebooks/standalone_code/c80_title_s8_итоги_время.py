@@ -14,6 +14,5 @@ NOTEBOOK_ARTIFACTS['run_manifest'] = {
     'actual_seconds': actual,
     'dry_run': dry_run,
 }
-from pprint import pformat
 print(pformat(NOTEBOOK_ARTIFACTS['run_budget_summary']))
 print('config_sha256 (конец):', NOTEBOOK_ARTIFACTS['run_manifest']['config_sha256'])

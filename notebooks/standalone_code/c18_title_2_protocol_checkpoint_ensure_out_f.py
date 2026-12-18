@@ -65,7 +65,6 @@ def run_protocol_checkpoints(model_size: str='large', device: str | None=None, b
         return df
     control_randomness(seed)
     if device is None:
-        import torch
         device = 'cuda' if torch.cuda.is_available() else 'cpu'
     max_diff = assert_out_txt_values_identical(tol=0.0)
     model = load_moment_model(model_size, finetune=False, device=device)

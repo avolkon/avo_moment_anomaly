@@ -44,7 +44,6 @@ def load_moment_model(model_size: str='large', finetune: bool=False, device: str
     Возвращает:
         Модель torch.
     """
-    from momentfm import MOMENTPipeline
     model_id = resolve_model_id(model_size)
     kwargs: dict[str, Any] = {'task_name': 'reconstruction'}
     if finetune:

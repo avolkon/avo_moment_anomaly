@@ -1,14 +1,12 @@
 # @title lib: section7_auxiliary — helpers recon
 def overlap_median_recon_scores(model, values: np.ndarray, labels: np.ndarray, part_slice: slice, stride: int, device: str, batch_size: int) -> np.ndarray:
     """Score SE при stride<512 и медиане реконструкций по точке."""
-    from torch.utils.data import DataLoader
     ds = WindowDataset(values, labels, part_slice, stride)
     x = values[part_slice]
     length = len(x)
     loader = DataLoader(ds, batch_size=batch_size, shuffle=False)
     recon_windows: list[np.ndarray] = []
     model.eval()
-    import torch
     with torch.no_grad():
         for batch in loader:
             if len(batch) == 4:
