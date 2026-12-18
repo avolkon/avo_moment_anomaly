@@ -59,7 +59,7 @@ def load_ucr_series(path: Path | None=None, uid: int | None=None) -> UCRSeries:
         if uid is None:
             raise ValueError('Нужен path или uid')
         entry = manifest[uid]
-        path = UCR_DIR / entry['file']
+        path = UCR_DATA_DIR / entry['file']
     else:
         path = Path(path)
         m = _UCR_NAME_RE.match(path.name)

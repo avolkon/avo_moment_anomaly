@@ -1,0 +1,76 @@
+"""Приёмочная проверка автономного ноутбука avo_moment_anomaly."""
+import ast
+import collections
+import json
+import re
+import subprocess
+import sys
+import tempfile
+
+nb = json.load(open(sys.argv[1], encoding="utf-8"))
+cells = nb["cells"]
+code = [(i, "".join(c["source"])) for i, c in enumerate(cells)
+        if c["cell_type"] == "code"]
+md = [(i, "".join(c["source"])) for i, c in enumerate(cells)
+      if c["cell_type"] == "markdown"]
+errs = []
+# Размер и число ячеек
+for i, s in code:
+    n = len(s.splitlines())
+    if n > 150:
+        errs.append(f"cell {i}: {n} строк > 150")
+    if not s.lstrip().startswith("# @title"):
+        errs.append(f"cell {i}: нет # @title")
+if len(code) > 90:
+    errs.append(f"кодовых ячеек {len(code)} > 90 (механическое дробление)")
+# Повторные определения верхнего уровня
+defs = collections.defaultdict(list)
+for i, s in code:
+    try:
+        tree = ast.parse(re.sub(r"^\s*[!%].*$", "", s, flags=re.M))
+    except SyntaxError as e:
+        errs.append(f"cell {i}: SyntaxError {e}")
+        continue
+    for node in tree.body:
+        names = []
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            names = [node.name]
+        elif isinstance(node, ast.Assign):
+            names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+        for nm in names:
+            defs[nm].append(i)
+for nm, where in defs.items():
+    if len(where) > 1 and nm.isupper() is False and not nm.startswith("_"):
+        errs.append(f"{nm} определён в ячейках {where}")
+    elif len(where) > 1:
+        errs.append(f"{nm} переопределён в ячейках {where}")
+# Запрещённые обращения к файлам и следы генератора
+bad = [r"to_csv\(", r"json\.dump", r"np\.save", r"savez", r"results_dir",
+       r"open\([^)]*['\"]w", r"data/moment_tutorial", r"фрагмент",
+       r"notebook_stages", r"\bsrc\.", r"git clone", r"requirements\.txt",
+       r"avolkon", r"NOTEBOOK_SCRATCH", r"Участок", r"Начало кода"]
+for i, s in code + md:
+    for p in bad:
+        if re.search(p, s):
+            errs.append(f"cell {i}: запрещено /{p}/")
+# Шаблонные markdown
+cnt = collections.Counter(s.strip() for _, s in md)
+for s, k in cnt.items():
+    if k > 1:
+        errs.append(f"markdown повторяется {k} раз: {s[:60]!r}")
+for i, s in md:
+    if "TEXT_PENDING" in s:
+        errs.append(f"cell {i}: TEXT_PENDING")
+# flake8 по склейке кода без послаблений F821/F811
+with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
+    for i, s in code:
+        f.write(re.sub(r"^\s*[!%].*$", "", s, flags=re.M) + "\n\n\n")
+r = subprocess.run(["flake8", "--max-line-length=79",
+                    "--extend-ignore=E303,E305,W391,E402", f.name],
+                   capture_output=True, text=True)
+fl = [x for x in r.stdout.splitlines() if x]
+if fl:
+    errs.append(f"flake8: {len(fl)} замечаний, напр. {fl[:5]}")
+print(f"cells={len(cells)} code={len(code)} md={len(md)}")
+print("\n".join(errs) if errs else "OK")
+sys.exit(1 if errs else 0)

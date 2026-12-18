@@ -1,5 +1,18 @@
-# @title runtime: helpers
-def enrich_working_point_section7(_results_dir_unused, selected_rows):
+# @title runtime: хелперы артефактов
+def _write_group_csv(group: str, rows: list) -> None:
+    '''Копит extended_* в NOTEBOOK_ARTIFACTS.'''
+    NOTEBOOK_ARTIFACTS[f"extended_{group}"] = pd.DataFrame(rows)
+
+def _log_aux_error(errors: list, group: str, exc: BaseException) -> None:
+    '''Ошибка группы auxiliary только в памяти.'''
+    import traceback
+    errors.append({
+        "group": group,
+        "error": str(exc),
+        "traceback": traceback.format_exc(),
+    })
+
+def enrich_working_point_section7(selected_rows: list[dict]) -> None:
     '''Добавляет выбранную рабочую точку раздела 7 в working_point.'''
     wp = NOTEBOOK_ARTIFACTS.get("working_point")
     if wp is None or not selected_rows:
@@ -22,8 +35,21 @@ def enrich_working_point_section7(_results_dir_unused, selected_rows):
             "threshold_rule": row.get("threshold_rule"),
         })
     NOTEBOOK_ARTIFACTS["working_point"] = pd.concat(
-        [wp, pd.DataFrame(extras)], ignore_index=True
+        [wp, pd.DataFrame(extras)], ignore_index=True,
     )
+
+def finalize_auxiliary_outputs(working, extended) -> pd.DataFrame:
+    '''Сводный extended_auxiliary в NOTEBOOK_ARTIFACTS.'''
+    NOTEBOOK_ARTIFACTS["working_point"] = pd.DataFrame(working)
+    ext_rows = []
+    for key, rows in extended.items():
+        for r in rows:
+            row = dict(r)
+            row["aux_group"] = key
+            ext_rows.append(row)
+    ext = pd.DataFrame(ext_rows)
+    NOTEBOOK_ARTIFACTS["extended_auxiliary"] = ext
+    return ext
 
 def flush_append(path=None) -> None:
     """Копит timing_ops в NOTEBOOK_ARTIFACTS."""
@@ -35,14 +61,6 @@ def flush_append(path=None) -> None:
         NOTEBOOK_ARTIFACTS['timing_ops'] = df.copy()
     else:
         NOTEBOOK_ARTIFACTS['timing_ops'] = pd.concat([prev, df], ignore_index=True)
-
-def _write_group_csv(_results_dir_unused, group, rows):
-    '''Копит extended_* в NOTEBOOK_ARTIFACTS.'''
-    NOTEBOOK_ARTIFACTS[f"extended_{group}"] = pd.DataFrame(rows)
-
-def _load_manifest() -> dict[int, dict]:
-    """Индекс строк манифеста UCR по id."""
-    return {int(r['id']): r for r in UCR_MANIFEST}
 
 def plot_ft_history(csv_path=None):
     '''График train_loss и val_mse из ft_history.'''
@@ -56,3 +74,5 @@ def plot_ft_history(csv_path=None):
     ax[1].plot(df["epoch"], df["val_mse"])
     ax[0].set_title("train_loss")
     ax[1].set_title("val_mse")
+
+

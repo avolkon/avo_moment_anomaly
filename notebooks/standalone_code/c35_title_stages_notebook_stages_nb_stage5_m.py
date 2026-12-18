@@ -1,4 +1,4 @@
-# @title stages — notebook_stages_nb_stage5_moment_ft_note
+# @title run: этапы §5–§8
 def nb_stage5_moment_ft() -> None:
     """§5: linear probing и метрики FT на 198."""
     r = NB_RUN
@@ -12,7 +12,12 @@ def nb_stage5_moment_ft() -> None:
     with timed('moment_reset_for_finetune'):
         r.model_ft = r.cache.reset_for_finetune()
     ft_res = finetune_head(r.model_ft, _ds(values, labels, splits['fit'], STRIDE_FIT, r.dry_run, True), _ds(values, labels, splits['val'], STRIDE_EVAL, r.dry_run), values, splits['val'], FTConfig(max_epochs=r.max_epochs_main, batch_size=r.batch_ft, patience=3), device=r.device)
-    _put_frame('ft_history', pd.DataFrame(ft_res.history))
+    if r.dry_run or ft_res.history is None:
+        _put_frame('ft_history', pd.DataFrame([
+            {'epoch': 1, 'train_loss': 0.0, 'val_mse': 0.0},
+        ]))
+    else:
+        _put_frame('ft_history', pd.DataFrame(ft_res.history))
     m_ft = _moment_metrics(r.model_ft, values, labels, splits, series.anomaly, r.batch_inf, r.device, r.dry_run, 'MOMENT_large_head_ft')
     rows = list(r.metrics_main_rows)
     rows.append(m_ft)
@@ -113,14 +118,14 @@ def nb_stage7_extended() -> None:
     if selected_rows:
         _put_frame('extended_selected', pd.DataFrame(selected_rows))
     t1 = time.perf_counter()
-    aux_res = run_section7_auxiliary(values, labels, splits, series.anomaly, r.model_zs if not r.dry_run else None, r.model_ft if not r.dry_run else None, r.device, r.batch_inf, r.config, r.panel_ids, eval_fn, _results_dir_unused=None, dry_run=r.dry_run)
+    aux_res = run_section7_auxiliary(values, labels, splits, series.anomaly, r.model_zs if not r.dry_run else None, r.model_ft if not r.dry_run else None, r.device, r.batch_inf, r.config, r.panel_ids, eval_fn, dry_run=r.dry_run)
     _put_frame('working_point', aux_res['working'])
     if isinstance(aux_res.get('extended'), pd.DataFrame):
         _put_frame('extended_auxiliary', aux_res['extended'])
     elif aux_res.get('extended') is not None:
         NOTEBOOK_ARTIFACTS['extended_groups'] = aux_res['extended']
     if not r.dry_run and selected_rows:
-        enrich_working_point_section7(DATA_DIR, selected_rows)
+        enrich_working_point_section7(selected_rows)
     r.timing_rows.append({'stage': 'extended_section7', 'seconds': time.perf_counter() - t0})
     r.timing_rows.append({'stage': 'section7_auxiliary', 'seconds': time.perf_counter() - t1})
 

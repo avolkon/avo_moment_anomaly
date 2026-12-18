@@ -1,4 +1,4 @@
-# @title stages — notebook_stages_notebookrun_notebook_sta
+# @title run: состояние и этапы §3–§4
 @dataclass
 class NotebookRun:
     """Состояние полного прогона между ячейками разделов."""

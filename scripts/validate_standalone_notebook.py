@@ -81,9 +81,12 @@ def _run_papermill(
     )
 
 
-def _prepare_data_dir(manual: bool) -> Path:
-    data_src = ROOT / "data" / "ucr_anomaly"
+def _prepare_data_dir(manual: bool, *, from_repo: bool) -> Path:
+    """Временный DATA_DIR: из репо только для manual/skip-network."""
     tmp = Path(tempfile.mkdtemp(prefix="standalone_data_"))
+    if not from_repo:
+        return tmp
+    data_src = ROOT / "data" / "ucr_anomaly"
     dest = tmp / "ucr_anomaly"
     if data_src.is_dir():
         shutil.copytree(data_src, dest)
@@ -103,6 +106,7 @@ def _prepare_data_dir(manual: bool) -> Path:
 
 
 def main() -> int:
+    """Копия ipynb вне репо, flake8, check_docs, papermill dry-run (2 сценария)."""
     if not NB_SRC.is_file():
         print("FAIL: нет", NB_SRC)
         return 1
@@ -199,7 +203,10 @@ def main() -> int:
         },
     }
     for name, extra in scenarios.items():
-        data_dir = _prepare_data_dir(manual=(name == "manual"))
+        data_dir = _prepare_data_dir(
+            manual=(name == "manual"),
+            from_repo=(name != "auto"),
+        )
         env = os.environ.copy()
         env.update(extra)
         env["STANDALONE_DATA_DIR"] = str(data_dir)

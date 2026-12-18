@@ -99,7 +99,9 @@ def config_for_hash(c):
 
 def config_sha256(c):
     '''Хэш канонического JSON конфигурации.'''
-    p = json.dumps(config_for_hash(c), sort_keys=True, ensure_ascii=False)
+    p = __import__('json').dumps(
+        config_for_hash(c), sort_keys=True, ensure_ascii=False,
+    )
     return hashlib.sha256(p.encode()).hexdigest()
 
 def verify_config_sha256(c):

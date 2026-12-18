@@ -12,6 +12,7 @@ def _http_download(url: str, dest: Path, timeout: float=120.0) -> None:
     req = urllib.request.Request(url, headers={'User-Agent': 'avo-standalone-notebook/1.0'})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = resp.read()
+    dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(data)
 
 def _try_download(urls: list[str], dest: Path, attempts: int=3) -> str:
@@ -33,6 +34,7 @@ def _extract_txt_from_zip(zip_path: Path, entry: dict) -> None:
     if dest.is_file():
         if _sha256_file(dest) == entry['sha256']:
             return
+    dest.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(zip_path) as zf:
         member = ZIP_INNER_PREFIX + entry['file']
         dest.write_bytes(zf.read(member))
@@ -49,6 +51,7 @@ def _prompt_manual_missing(missing: list[str]) -> None:
         uploaded = files.upload()
         for fname, data in uploaded.items():
             path = DATA_DIR / fname
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
             if fname.endswith('.zip'):
                 with zipfile.ZipFile(path) as zf:

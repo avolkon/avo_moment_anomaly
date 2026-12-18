@@ -100,21 +100,15 @@ def bb_selection_val_rows(values: np.ndarray, val_slice: slice, fit_slice: slice
             best_method = method
     return (best_method, report_rows)
 
-def write_bb_selection_val_report(report_rows: list[dict], selected_method: str, _results_dir_unused: Path | None=None) -> Path:
-    """Сохраняет таблицу выбора BB на val с синтетической аномалией."""
-    _results_dir_unused = None
-    rows = []
-    for row in report_rows:
-        r = dict(row)
-        r['selected_bb'] = int(r.get('method') == selected_method)
-        rows.append(r)
-    out = _results_dir_unused / 'bb_selection_val.csv'
-    return out
+def write_bb_selection_val_report(report_rows, selected_method):
+    '''Сохраняет отчёт BB val в NOTEBOOK_ARTIFACTS.'''
+    NOTEBOOK_ARTIFACTS['bb_selection_val'] = pd.DataFrame(report_rows)
+    return None
 
-def record_bb_selection_val(values: np.ndarray, val_slice: slice, fit_slice: slice, active_bb: str, seed: int=SEED, _results_dir_unused: Path | None=None) -> Path:
-    """Пишет bb_selection_val.csv для активного BB (конфиг или авто-выбор)."""
+def record_bb_selection_val(values: np.ndarray, val_slice: slice, fit_slice: slice, active_bb: str, seed: int=SEED, ) -> Path:
+    """Пишет bb_selection_val для активного BB (конфиг или авто-выбор)."""
     _, rows = bb_selection_val_rows(values, val_slice, fit_slice, seed=seed)
-    return write_bb_selection_val_report(rows, active_bb, _results_dir_unused=None)
+    return write_bb_selection_val_report(rows, active_bb)
 
 def select_best_baseline(values: np.ndarray, val_slice: slice, fit_slice: slice, threshold_rule: str='max', seed: int=SEED) -> str:
     """Выбирает BB по AUC-PR на val с синтетической аномалией."""

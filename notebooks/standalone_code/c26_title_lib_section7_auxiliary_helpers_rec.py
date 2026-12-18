@@ -44,18 +44,3 @@ def _aux_row(variant: str, method: str, metrics: dict, tau: float, extra: dict |
     if extra:
         row.update(extra)
     return row
-
-def _write_group_csv(_results_dir_unused, group: str, rows: list[dict]) -> None:
-    """Сохраняет extended_{group}.csv в каталог результатов."""
-    from pathlib import Path
-    import pandas as pd
-
-def _log_aux_error(_results_dir_unused, errors: list[dict], group: str, exc: BaseException) -> None:
-    """Дописывает ошибку группы в aux_errors.json."""
-    import json
-    import traceback
-    from pathlib import Path
-    err = {'group': group, 'error': str(exc), 'traceback': traceback.format_exc()}
-    errors.append(err)
-    path = Path(_results_dir_unused) / 'aux_errors.json'
-    payload = {'errors': errors, 'failed_groups': sorted({e['group'] for e in errors})}

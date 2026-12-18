@@ -75,12 +75,12 @@ def metrics_self_check() -> dict[str, bool]:
     return checks
 
 def inject_reversed_anomaly(values: np.ndarray, labels: np.ndarray, fragment_len: int=800, seed: int=42) -> tuple[np.ndarray, np.ndarray]:
-    """Вставляет обращённый по времени фрагмент как синтетическую аномалию.
+    """Вставляет обращённый по времени отрезок как синтетическую аномалию.
 
     Параметры:
         values: копия ряда (обычно val-часть).
         labels: копия меток (изначально нули).
-        fragment_len: длина вставляемого фрагмента.
+        fragment_len: длина вставляемого отрезока.
         seed: seed выбора позиции вставки.
     Возвращает:
         (values_new, labels_new) с одной аномальной зоной.
