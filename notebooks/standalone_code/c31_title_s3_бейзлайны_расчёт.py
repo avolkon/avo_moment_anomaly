@@ -10,15 +10,11 @@ panel_rows: list[dict] = []
 sig_rows: list[dict] = []
 ctx_198 = prepare_series_context(198, main_series=True)
 dry_run = DRY_RUN
-model_size = CONFIG.get('MODEL_SIZE', CONFIG.get('model_size', 'large'))
-if dry_run or not torch.cuda.is_available():
-    model_size = 'small'
+model_size = MODEL_RUNTIME_SIZE
 device = DEVICE
-panel_ids = list(CONFIG.get('panel_series_ids', PANEL_SERIES_IDS))
-if dry_run:
-    panel_ids = panel_ids[:2]
-max_epochs_main = 1 if dry_run else int(CONFIG.get('MAX_EPOCHS_MAIN', 15))
-max_epochs_panel = 1 if dry_run else int(CONFIG.get('MAX_EPOCHS_PANEL', 10))
+panel_ids = list(PANEL_RUN_IDS)
+max_epochs_main = RUN_EPOCHS_MAIN
+max_epochs_panel = RUN_EPOCHS_PANEL
 batch_inf = int(CONFIG.get('inference_batch_size', 32))
 batch_ft = int(CONFIG.get('finetune_batch_size', 16))
 model_cache = None

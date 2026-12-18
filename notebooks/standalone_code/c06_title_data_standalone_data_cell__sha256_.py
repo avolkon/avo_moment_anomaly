@@ -70,8 +70,12 @@ def _dataset_targets() -> tuple[list, Path, dict, Path]:
     out_entry = {'file': OUT_BASENAME, 'sha256': OUT_FILE_SHA256, 'kind': 'moment_out'}
     targets: list[tuple[dict, Path, list[tuple[str, str]]]] = []
     zip_path = DATA_DIR / 'UCR_TimeSeriesAnomalyDatasets2021.zip'
-    for entry in UCR_MANIFEST:
-        targets.append((entry, UCR_DATA_DIR / entry['file'], [('archive', ARCHIVE_URL), ('archive_mirror', ARCHIVE_MIRROR_URL)]))
+    for entry in iter_ucr_manifest_entries():
+        targets.append((
+            entry,
+            UCR_DATA_DIR / entry["file"],
+            [("archive", ARCHIVE_URL), ("archive_mirror", ARCHIVE_MIRROR_URL)],
+        ))
     out_path = MOMENT_OUT_PATH
     targets.append((out_entry, out_path, [('moment_github', OUT_URL_PRIMARY), ('moment_pin', OUT_URL_MIRROR)]))
     return (targets, zip_path, out_entry, out_path)
@@ -83,7 +87,7 @@ def _auto_download_datasets(targets: list, zip_path: Path, out_entry: dict, out_
         src = _try_download([('archive', ARCHIVE_URL), ('mirror', ARCHIVE_MIRROR_URL)], zip_path)
         rows.append({'file': zip_path.name, 'source': src, 'bytes': zip_path.stat().st_size, 'sha256_ok': _sha256_file(zip_path) == ARCHIVE_SHA256})
     if zip_path.is_file():
-        for entry in UCR_MANIFEST:
+        for entry in iter_ucr_manifest_entries():
             _extract_txt_from_zip(zip_path, entry)
     if not _verify_manifest_row(out_entry, out_path):
         src = _try_download([('moment_github', OUT_URL_PRIMARY), ('moment_pin', OUT_URL_MIRROR)], out_path)

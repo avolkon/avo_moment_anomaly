@@ -42,8 +42,7 @@ def _load_manifest() -> dict[int, dict]:
     Возвращает:
         Словарь id -> запись манифеста.
     """
-    rows = UCR_MANIFEST
-    return {int(r['id']): r for r in rows}
+    return {sid: ucr_manifest_entry(sid) for sid in UCR_FILES}
 
 def load_ucr_series(path: Path | None=None, uid: int | None=None) -> UCRSeries:
     """Читает txt UCR, строит метки и проверяет sha256 по манифесту.

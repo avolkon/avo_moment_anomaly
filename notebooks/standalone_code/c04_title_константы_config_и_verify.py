@@ -93,10 +93,10 @@ def config_for_hash(c):
 
 def config_sha256(c):
     '''Хэш канонического JSON конфигурации.'''
-    p = __import__('json').dumps(
+    payload = json.dumps(
         config_for_hash(c), sort_keys=True, ensure_ascii=False,
     )
-    return hashlib.sha256(p.encode()).hexdigest()
+    return hashlib.sha256(payload.encode()).hexdigest()
 
 def verify_config_sha256(c):
     '''Сверяет записанный config_sha256 с пересчётом.'''
@@ -107,5 +107,32 @@ def verify_config_sha256(c):
 
 SHA_START = verify_config_sha256(CONFIG)
 print("config_sha256 (начало):", SHA_START)
-DEVICE = "cuda" if torch.cuda.is_available() and not DRY_RUN else "cpu"
-print("DRY_RUN=", DRY_RUN, "DEVICE=", DEVICE)
+if DRY_RUN:
+    MODEL_RUNTIME_SIZE = "small"
+    PANEL_RUN_IDS = PANEL_SERIES_IDS[:2]
+    RUN_EPOCHS_MAIN = 1
+    RUN_EPOCHS_PANEL = 1
+    DEVICE = "cpu"
+else:
+    if not torch.cuda.is_available():
+        raise RuntimeError(
+            "Для полного прогона MOMENT-large нужен GPU (CUDA). "
+            "В Colab выберите среду с GPU или задайте "
+            "STANDALONE_DRY_RUN=1 для укороченного CPU-прогона."
+        )
+    MODEL_RUNTIME_SIZE = CONFIG.get("model_size", "large")
+    PANEL_RUN_IDS = list(PANEL_SERIES_IDS)
+    RUN_EPOCHS_MAIN = int(CONFIG["max_epochs_main"])
+    RUN_EPOCHS_PANEL = int(CONFIG["max_epochs_panel"])
+    DEVICE = "cuda"
+MODEL_HF_ID = (
+    MOMENT_MODEL_LARGE
+    if MODEL_RUNTIME_SIZE == "large"
+    else MOMENT_MODEL_SMALL
+)
+print("Протокол прогона:")
+print("  DRY_RUN =", DRY_RUN)
+print("  DEVICE =", DEVICE)
+print("  модель =", MODEL_HF_ID)
+print("  рядов панели =", len(PANEL_RUN_IDS))
+print("  эпохи FT (198 / панель) =", RUN_EPOCHS_MAIN, "/", RUN_EPOCHS_PANEL)

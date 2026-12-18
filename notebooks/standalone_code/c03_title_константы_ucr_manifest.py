@@ -1,149 +1,79 @@
-# @title Константы: UCR_MANIFEST
-UCR_MANIFEST = json.loads('''
-[
-  {
-    "id": 198,
-    "name": "tiltAPB2",
-    "file": "198_UCR_Anomaly_tiltAPB2_50000_124159_124985.txt",
-    "length": 128767,
-    "train_end": 50000,
-    "test_len": 78767,
-    "anomaly_start": 124159,
-    "anomaly_end": 124985,
-    "anomaly_len": 827,
-    "bytes": 2317806,
-    "sha256": "785831c0832145bddebcb774b0857e54f2a469a2377f82e2155740ef378c904b",
-    "mean": 4030.3156429791798,
-    "std": 898.825454299968,
-    "min": 2312.0,
-    "max": 7828.0,
-    "lines": 128767
-  },
-  {
-    "id": 199,
-    "name": "tiltAPB3",
-    "file": "199_UCR_Anomaly_tiltAPB3_40000_114000_114370.txt",
-    "length": 129489,
-    "train_end": 40000,
-    "test_len": 89489,
-    "anomaly_start": 114000,
-    "anomaly_end": 114370,
-    "anomaly_len": 371,
-    "bytes": 2330802,
-    "sha256": "f24e6b28c762049c5e9a9293c167cfbf21cb72a2f7cf496ed517b554ebc35561",
-    "mean": 4031.6469544030765,
-    "std": 898.0317901531996,
-    "min": 2312.0,
-    "max": 7828.0,
-    "lines": 129489
-  },
-  {
-    "id": 152,
-    "name": "PowerDemand1",
-    "file": "152_UCR_Anomaly_PowerDemand1_9000_18485_18821.txt",
-    "length": 29931,
-    "train_end": 9000,
-    "test_len": 20931,
-    "anomaly_start": 18485,
-    "anomaly_end": 18821,
-    "anomaly_len": 337,
-    "bytes": 538758,
-    "sha256": "8bccb2dd96d7de11d812c1fef381be4c59803adce17ad74109efe8984637970b",
-    "mean": 179.47770373859876,
-    "std": 45.75170876969441,
-    "min": 77.7,
-    "max": 296.7,
-    "lines": 29931
-  },
-  {
-    "id": 167,
-    "name": "gait1",
-    "file": "167_UCR_Anomaly_gait1_20000_38500_38800.txt",
-    "length": 65000,
-    "train_end": 20000,
-    "test_len": 45000,
-    "anomaly_start": 38500,
-    "anomaly_end": 38800,
-    "anomaly_len": 301,
-    "bytes": 1170000,
-    "sha256": "8a98df950e36e1179bf58a81fd1dfcc40451efcf867578eb5f1d245e50dccaf1",
-    "mean": -468.07446076923077,
-    "std": 1031.453245776829,
-    "min": -1937.5,
-    "max": 732.0,
-    "lines": 65000
-  },
-  {
-    "id": 195,
-    "name": "sel840mECG1",
-    "file": "195_UCR_Anomaly_sel840mECG1_17000_51370_51740.txt",
-    "length": 60000,
-    "train_end": 17000,
-    "test_len": 43000,
-    "anomaly_start": 51370,
-    "anomaly_end": 51740,
-    "anomaly_len": 371,
-    "bytes": 1080000,
-    "sha256": "7c085ca51be5201a0d9f263e5d4a22b3330cfc24c4bb8f69beedbfa4461cf397",
-    "mean": -8.751483333333333,
-    "std": 30.63578935601936,
-    "min": -187.0,
-    "max": 257.0,
-    "lines": 60000
-  },
-  {
-    "id": 182,
-    "name": "qtdbSel1005V",
-    "file": "182_UCR_Anomaly_qtdbSel1005V_4000_12400_12800.txt",
-    "length": 36001,
-    "train_end": 4000,
-    "test_len": 32001,
-    "anomaly_start": 12400,
-    "anomaly_end": 12800,
-    "anomaly_len": 401,
-    "bytes": 648018,
-    "sha256": "00c9a9de8701a2ad776478dde7f1dabd3d80342df1864cc29314218eb32caec4",
-    "mean": -43.71734118496708,
-    "std": 24.920186288882327,
-    "min": -113.0,
-    "max": 174.0,
-    "lines": 36001
-  },
-  {
-    "id": 209,
-    "name": "Fantasia",
-    "file": "209_UCR_Anomaly_Fantasia_19000_26970_27270.txt",
-    "length": 92000,
-    "train_end": 19000,
-    "test_len": 73000,
-    "anomaly_start": 26970,
-    "anomaly_end": 27270,
-    "anomaly_len": 301,
-    "bytes": 1656000,
-    "sha256": "750fbbbcae34ae70e3335c2368270b7f6490fccbf2e38002873f2db092f30b7c",
-    "mean": 16191.985217391304,
-    "std": 635.4603812428439,
-    "min": 8416.0,
-    "max": 23400.0,
-    "lines": 92000
-  },
-  {
-    "id": 163,
-    "name": "apneaecg2",
-    "file": "163_UCR_Anomaly_apneaecg2_10000_20950_21100.txt",
-    "length": 38501,
-    "train_end": 10000,
-    "test_len": 28501,
-    "anomaly_start": 20950,
-    "anomaly_end": 21100,
-    "anomaly_len": 151,
-    "bytes": 693018,
-    "sha256": "fd8bd6d5c60bac06a9a77906f4c5df27d8b12eb317410fc801be729a69e39cbb",
-    "mean": -1.5212851614243785,
-    "std": 74.59932431496897,
-    "min": -675.0,
-    "max": 397.0,
-    "lines": 38501
-  }
-]
-''')
+# @title Манифест данных: файлы рядов и контрольные хеши
+# Имя файла UCR кодирует конец обучающей части и границы аномалии
+_UCR_FNAME_RE = re.compile(
+    r"^(\d+)_UCR_Anomaly_(.+?)_(\d+)_(\d+)_(\d+)\.txt$",
+)
+UCR_FILES = {
+    198: (
+        "198_UCR_Anomaly_tiltAPB2_50000_124159_124985.txt",
+        "785831c0832145bddebcb774b0857e54f2a469a2377f82e2155740ef378c904b",
+    ),
+    199: (
+        "199_UCR_Anomaly_tiltAPB3_40000_114000_114370.txt",
+        "f24e6b28c762049c5e9a9293c167cfbf21cb72a2f7cf496ed517b554ebc35561",
+    ),
+    152: (
+        "152_UCR_Anomaly_PowerDemand1_9000_18485_18821.txt",
+        "8bccb2dd96d7de11d812c1fef381be4c59803adce17ad74109efe8984637970b",
+    ),
+    167: (
+        "167_UCR_Anomaly_gait1_20000_38500_38800.txt",
+        "8a98df950e36e1179bf58a81fd1dfcc40451efcf867578eb5f1d245e50dccaf1",
+    ),
+    195: (
+        "195_UCR_Anomaly_sel840mECG1_17000_51370_51740.txt",
+        "7c085ca51be5201a0d9f263e5d4a22b3330cfc24c4bb8f69beedbfa4461cf397",
+    ),
+    182: (
+        "182_UCR_Anomaly_qtdbSel1005V_4000_12400_12800.txt",
+        "00c9a9de8701a2ad776478dde7f1dabd3d80342df1864cc29314218eb32caec4",
+    ),
+    209: (
+        "209_UCR_Anomaly_Fantasia_19000_26970_27270.txt",
+        "750fbbbcae34ae70e3335c2368270b7f6490fccbf2e38002873f2db092f30b7c",
+    ),
+    163: (
+        "163_UCR_Anomaly_apneaecg2_10000_20950_21100.txt",
+        "fd8bd6d5c60bac06a9a77906f4c5df27d8b12eb317410fc801be729a69e39cbb",
+    ),
+}
+
+
+def parse_ucr_filename(filename: str) -> dict[str, int | str]:
+    """Разбирает имя txt UCR: train_end и границы аномалии (0-based).
+
+    Параметры:
+        filename: basename файла ряда.
+    Возвращает:
+        name, train_end, anomaly_start, anomaly_end.
+    """
+    match = _UCR_FNAME_RE.match(filename)
+    if match is None:
+        raise ValueError(f"Неверное имя файла UCR: {filename}")
+    train_end = int(match.group(3))
+    anomaly_start = int(match.group(4)) - 1
+    anomaly_end = int(match.group(5)) - 1
+    return {
+        "name": match.group(2),
+        "train_end": train_end,
+        "anomaly_start": anomaly_start,
+        "anomaly_end": anomaly_end,
+    }
+
+
+def ucr_manifest_entry(series_id: int) -> dict:
+    """Запись манифеста для загрузки и проверки sha256 одного ряда."""
+    filename, sha256_hex = UCR_FILES[series_id]
+    meta = parse_ucr_filename(filename)
+    return {
+        "id": series_id,
+        "file": filename,
+        "sha256": sha256_hex,
+        **meta,
+    }
+
+
+def iter_ucr_manifest_entries():
+    """Все восемь рядов панели в порядке ключей UCR_FILES."""
+    for series_id in UCR_FILES:
+        yield ucr_manifest_entry(series_id)

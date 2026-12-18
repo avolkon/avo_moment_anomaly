@@ -1,16 +1,15 @@
 # @title Загрузка: таблица статуса девяти файлов
-def ensure_dataset_files(force_manual: bool=False, simulate_skip_network: bool=False) -> pd.DataFrame:
+def ensure_dataset_files(force_manual: bool=False) -> pd.DataFrame:
     """Загружает 8 txt и .out; кэширует проверенные файлы.
 
     Параметры:
         force_manual: не ходить в сеть, только проверка DATA_DIR.
-        simulate_skip_network: для dry-run теста ручного пути.
     Возвращает:
         Таблицу статуса загрузки.
     """
     rows: list[dict] = []
     targets, zip_path, out_entry, out_path = _dataset_targets()
-    if not force_manual and (not simulate_skip_network):
+    if not force_manual:
         _auto_download_datasets(targets, zip_path, out_entry, out_path, rows)
     else:
         for entry, path, _ in targets:
@@ -25,7 +24,4 @@ def ensure_dataset_files(force_manual: bool=False, simulate_skip_network: bool=F
         raise FileNotFoundError('Не прошли sha256: ' + ', '.join(bad))
     return df
 
-DATA_STATUS = ensure_dataset_files(
-    force_manual=FORCE_MANUAL_DATA,
-    simulate_skip_network=SKIP_NETWORK,
-)
+DATA_STATUS = ensure_dataset_files(force_manual=FORCE_MANUAL_DATA)

@@ -81,13 +81,13 @@ def _run_papermill(
     )
 
 
-def _prepare_data_dir(manual: bool, *, from_repo: bool) -> Path:
-    """Временный DATA_DIR: из репо только для manual/skip-network."""
-    tmp = Path(tempfile.mkdtemp(prefix="standalone_data_"))
+def _seed_data_ucr(data_root: Path, *, from_repo: bool) -> None:
+    """Кладёт тестовые UCR и .out в data_ucr/ (как в Colab)."""
+    data_root.mkdir(parents=True, exist_ok=True)
     if not from_repo:
-        return tmp
+        return
     data_src = ROOT / "data" / "ucr_anomaly"
-    dest = tmp / "ucr_anomaly"
+    dest = data_root / "ucr_anomaly"
     if data_src.is_dir():
         shutil.copytree(data_src, dest)
     out_src = (
@@ -97,12 +97,25 @@ def _prepare_data_dir(manual: bool, *, from_repo: bool) -> Path:
         / "198_UCR_Anomaly_tiltAPB2_50000_124159_124985.out"
     )
     if out_src.is_file():
-        out_d = tmp / "moment_tutorial"
+        out_d = data_root / "moment_tutorial"
         out_d.mkdir(parents=True, exist_ok=True)
         shutil.copy2(out_src, out_d / out_src.name)
-    if manual:
-        (tmp / ".manual_mode").write_text("1", encoding="utf-8")
-    return tmp
+
+
+def _skip_pip_install(nb: dict) -> None:
+    """Убирает !pip из копии ноутбука для офлайн-теста."""
+    for cell in nb["cells"]:
+        if cell["cell_type"] != "code":
+            continue
+        src = "".join(cell["source"])
+        if not src.lstrip().startswith("# @title Установка MOMENT"):
+            continue
+        cell["source"] = [
+            "# @title Установка MOMENT\n",
+            "# MOMENT в Colab не предустановлен, "
+            "остальные библиотеки уже есть\n",
+            "# pip пропущен в автоматическом тестовом прогоне\n",
+        ]
 
 
 def main() -> int:
@@ -122,12 +135,18 @@ def main() -> int:
     print("OK: grep forbidden")
 
     nb = json.loads(nb_copy.read_text(encoding="utf-8"))
+    _skip_pip_install(nb)
+    nb_copy.write_text(json.dumps(nb, indent=2, ensure_ascii=False), encoding="utf-8")
     flake_failed = []
     for idx, cell in enumerate(nb["cells"]):
         if cell["cell_type"] != "code":
             continue
+        src = "".join(cell["source"])
+        src_flake = "\n".join(
+            ln for ln in src.splitlines() if not ln.strip().startswith("!")
+        )
         cell_py = work / f"cell_{idx}.py"
-        cell_py.write_text("".join(cell["source"]), encoding="utf-8")
+        cell_py.write_text(src_flake, encoding="utf-8")
         rc = subprocess.run(
             [
                 sys.executable,
@@ -191,29 +210,22 @@ def main() -> int:
     scenarios = {
         "auto": {
             "STANDALONE_DRY_RUN": "1",
-            "STANDALONE_SKIP_NETWORK": "0",
             "STANDALONE_FORCE_MANUAL": "0",
-            "STANDALONE_SKIP_PIP": "1",
         },
         "manual": {
             "STANDALONE_DRY_RUN": "1",
-            "STANDALONE_SKIP_NETWORK": "1",
-            "STANDALONE_FORCE_MANUAL": "0",
-            "STANDALONE_SKIP_PIP": "1",
+            "STANDALONE_FORCE_MANUAL": "1",
         },
     }
     for name, extra in scenarios.items():
-        data_dir = _prepare_data_dir(
-            manual=(name == "manual"),
-            from_repo=(name != "auto"),
-        )
+        run_dir = Path(tempfile.mkdtemp(prefix=f"standalone_run_{name}_", dir=work))
+        _seed_data_ucr(run_dir / "data_ucr", from_repo=(name != "auto"))
         env = os.environ.copy()
         env.update(extra)
-        env["STANDALONE_DATA_DIR"] = str(data_dir)
-        out_nb = work / f"out_{name}.ipynb"
+        out_nb = run_dir / f"out_{name}.ipynb"
         print(f"--- papermill scenario={name} ---")
         try:
-            proc = _run_papermill(nb_copy, out_nb, env, work)
+            proc = _run_papermill(nb_copy, out_nb, env, run_dir)
         except subprocess.TimeoutExpired:
             print(f"FAIL: papermill {name} timeout")
             return 1

@@ -13,8 +13,7 @@ def control_randomness(seed: int) -> None:
     torch.cuda.manual_seed_all(seed)
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
-    if moment_control_randomness is not None:
-        moment_control_randomness(seed)
+    momentfm_control_randomness(seed)
 
 def collect_versions() -> dict[str, Any]:
     """Собирает версии ключевых пакетов и сведения о железе.

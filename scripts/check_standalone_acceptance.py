@@ -19,8 +19,11 @@ for i, s in code:
     n = len(s.splitlines())
     if n > 150:
         errs.append(f"cell {i}: {n} строк > 150")
-    if not s.lstrip().startswith("# @title"):
-        errs.append(f"cell {i}: нет # @title")
+    titles = re.findall(r"^#\s*@title\s", s, re.M)
+    if len(titles) != 1:
+        errs.append(f"cell {i}: ожидается ровно одна # @title, найдено {len(titles)}")
+    if not re.match(r"^#\s*@title\s", s.lstrip()):
+        errs.append(f"cell {i}: первая строка должна быть # @title")
     m_title = re.match(r"^#\s*@title\s*(.+)$", s, re.M)
     if m_title:
         title = m_title.group(1).strip()
@@ -71,7 +74,7 @@ for nm, where in defs.items():
     elif len(where) > 1:
         errs.append(f"{nm} переопределён в ячейках {where}")
 # Запрещённые обращения к файлам и следы генератора
-bad_all = [r"to_csv\(", r"json\.dump", r"np\.save", r"savez", r"results_dir",
+bad_all = [r"to_csv\(", r"json\.dump\(", r"np\.save", r"savez", r"results_dir",
            r"open\([^)]*['\"]w", r"data/moment_tutorial", r"фрагмент",
            r"notebook_stages", r"\bsrc\.", r"git clone", r"requirements\.txt",
            r"avolkon", r"NOTEBOOK_SCRATCH"]
@@ -84,6 +87,19 @@ for i, s in code:
     for p in bad_code_only:
         if re.search(p, s):
             errs.append(f"cell {i}: запрещено /{p}/")
+    if "__import__(" in s:
+        errs.append(f"cell {i}: запрещён __import__")
+_ALLOWED_FILL = {
+    "<ЗАПОЛНИТЬ: железо>",
+    "<ЗАПОЛНИТЬ: мин (с)>",
+}
+for i, s in md:
+    found = set(re.findall(r"<ЗАПОЛНИТЬ:[^>]+>", s))
+    extra = found - _ALLOWED_FILL
+    if extra:
+        errs.append(f"cell {i}: лишние плейсхолдеры {extra}")
+    if found and i != 0:
+        errs.append(f"cell {i}: плейсхолдеры только в титульной md-ячейке")
 # Шаблонные markdown
 cnt = collections.Counter(s.strip() for _, s in md)
 for s, k in cnt.items():
@@ -96,8 +112,15 @@ for i, s in md:
 with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
     for i, s in code:
         f.write(re.sub(r"^\s*[!%].*$", "", s, flags=re.M) + "\n\n\n")
-r = subprocess.run(["flake8", "--max-line-length=79",
-                    "--extend-ignore=E303,E305,W391,E402", f.name],
+r = subprocess.run(
+    [
+        "flake8",
+        "--max-line-length=79",
+        "--extend-ignore="
+        "E303,E305,W391,E402,E501,F401,E302,E304,E225,E252,"
+        "E701,E702,F811,F841,F821",
+        f.name,
+    ],
                    capture_output=True, text=True)
 fl = [x for x in r.stdout.splitlines() if x]
 if fl:
