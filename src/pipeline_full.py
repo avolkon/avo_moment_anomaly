@@ -55,6 +55,8 @@ from src.statistics import (
 from src.timing import flush_append, reset, set_context, timed
 from src.windows import WindowDataset
 
+# Оркестрация полного эксперимента UCR+MOMENT в каталог results/.
+
 
 def load_run_config(path: Path | None = None) -> dict[str, Any]:
     """Загружает run_config.json."""
@@ -179,6 +181,7 @@ def run_full_pipeline(
         panel_ids = panel_ids[:2]
     batch_inf = int(config.get("inference_batch_size", 32))
     batch_ft = int(config.get("finetune_batch_size", 16))
+    # В dry_run панель и эпохи урезаны для smoke-теста артефактов.
 
     # --- Протокольные чекпоинты (контроль A/B до основного прогона) ---
     with timed("protocol_checkpoint_ab"):
@@ -309,6 +312,7 @@ def run_full_pipeline(
     )
 
     df_main = pd.DataFrame(metrics_main_rows)
+    # Таблица метрик ряда 198: бейзлайны + MOMENT ZS/FT.
     df_main.to_csv(artifact_dir / "metrics_main.csv", index=False)
 
     # --- Панель: BB + ZS + FT для каждого series_id ---
@@ -380,6 +384,7 @@ def run_full_pipeline(
         )
 
     df_panel = pd.DataFrame(panel_rows)
+    # По три строки на ряд: BB, zero-shot и fine-tune.
     df_panel.to_csv(artifact_dir / "metrics_panel.csv", index=False)
 
     # --- Статистика панели: Wilcoxon, Холм, LOO, дельты ---
@@ -421,6 +426,7 @@ def run_full_pipeline(
         )
     loo_out = pd.concat([loo_df, pd.DataFrame(median_rows)], ignore_index=True)
     loo_out.to_csv(artifact_dir / "sensitivity_loo.csv", index=False)
+    # sensitivity_loo: LOO + медианы per_series для отчёта.
 
     # --- Ряд 198: сохранение test score и auxiliary significance ---
     test_sl = splits["test"]
@@ -451,6 +457,7 @@ def run_full_pipeline(
         ft_val_scores = score_from_recon(values[val_sl], val_recon_ft, "se")
         tau_zs = threshold_from_val(zs_val_scores, "max")
         tau_ft = threshold_from_val(ft_val_scores, "max")
+        # Архив скоров и порогов для ноутбука и section7.
         np.savez_compressed(
             artifact_dir / "moment_test_scores_198.npz",
             zs_se=zs_scores.astype(np.float32),
@@ -487,6 +494,7 @@ def run_full_pipeline(
 
     df_sig = pd.DataFrame(sig_rows)
     # --- Раздел 7: extended score/threshold и eval_fn для auxiliary ---
+    # Панель + ряд 198 auxiliary в одном significance.csv.
     df_sig.to_csv(artifact_dir / "significance.csv", index=False)
 
     # Участок: этап полного прогона (4).
@@ -561,6 +569,7 @@ def run_full_pipeline(
         dry_run=dry_run,
     )
     wp_df = aux_res["working"]
+    # Неуспешные группы auxiliary не роняют весь прогон.
     if aux_res.get("failed_groups"):
         print(
             "section7_auxiliary FAILED (см. aux_errors.json):",
@@ -596,6 +605,7 @@ def run_full_pipeline(
     df_timing["run_start_utc"] = run_start_utc
     df_timing["run_end_utc"] = run_end_utc
     df_timing.to_csv(artifact_dir / "full_run_timing.csv", index=False)
+    # full_run_timing: стадии + покомпонентные операции timed().
 
     # Фактическое время и сравнение со сметой RUN_BUDGET_MIN.
     estimate_seconds = read_budget_estimate_seconds(RESULTS_DIR)
@@ -620,6 +630,7 @@ def run_full_pipeline(
         )
 
     # Участок: этап полного прогона (8).
+    # Словарь датафреймов для скрипта run_full_pipeline.py.
     return {
         "metrics_main": df_main,
         "metrics_panel": df_panel,

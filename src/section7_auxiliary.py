@@ -707,6 +707,7 @@ def run_section7_auxiliary(
             sc = align_scores_to_length(dsc, len(te_y), fill="last")
             assert_scores_match_labels(sc, te_y)
             tau_p = threshold_from_val(sc, "max")
+            # Метрики discord на test панельного ряда (auxiliary).
             m_p = evaluate_fn(te_y, sc, tau_p)
             extended["discord"].append(
                 _aux_row(

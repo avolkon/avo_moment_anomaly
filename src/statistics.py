@@ -11,6 +11,8 @@ from sklearn.metrics import average_precision_score, roc_auc_score
 
 from src.windows import WindowDataset, test_window_owner_indices
 
+# Парные тесты панели и бутстрэп по окнам для ряда 198.
+
 
 def holm_correction(p_values: list[float], alpha: float = 0.05) -> list[float]:
     """Поправка Холма для семейства гипотез."""
@@ -21,9 +23,11 @@ def holm_correction(p_values: list[float], alpha: float = 0.05) -> list[float]:
     # Шаг Холма: p_i * (m - i + 1), с монотонностью по возрастанию i.
     for i, p in enumerate(sorted_p):
         corrected[i] = min(1.0, p * (m - i))
+    # Монотонность скорректированных p по возрастанию ранга.
     for i in range(1, m):
         corrected[i] = max(corrected[i], corrected[i - 1])
     out = np.zeros(m)
+    # Возврат в исходном порядке гипотез.
     out[order] = corrected
     return [float(x) for x in out]
 
@@ -38,10 +42,12 @@ def bootstrap_mean_delta(
     deltas = np.asarray(deltas, dtype=np.float64)
     mean_d = float(np.mean(deltas))
     boots = []
+    # Ресемплирование рядов с возвратом: ДИ средней дельты.
     for _ in range(n_boot):
         sample = rng.choice(deltas, size=len(deltas), replace=True)
         boots.append(np.mean(sample))
     boots = np.asarray(boots)
+    # Квантили эмпирического распределения средних.
     return {
         "delta": mean_d,
         "ci_low": float(np.quantile(boots, 0.025)),
@@ -70,8 +76,10 @@ def _paired_row(
         res = wilcoxon(delta, alternative="two-sided", zero_method="wilcox")
         p = float(res.pvalue)
     except ValueError:
+        # Все дельты нулевые — p-value не определён.
         p = float("nan")
     boot = bootstrap_mean_delta(delta, seed=seed)
+    # Сырая значимость: p и ДИ не пересекают ноль.
     raw_sig = bool(
         not np.isnan(p)
         and p < alpha
@@ -92,6 +100,7 @@ def _paired_row(
         "significant_raw_005": raw_sig,
     }
     if role == "primary" and holm_p is not None:
+        # Primary: после поправки Холма и по ДИ.
         row["significant_005"] = bool(
             holm_p < alpha
             and _ci_excludes_zero(boot["ci_low"], boot["ci_high"])
@@ -113,6 +122,7 @@ def panel_paired_tests(
 ) -> list[dict[str, Any]]:
     """Парные тесты по панели рядов."""
     if comparisons is None:
+        # Два первичных сравнения метода на панели из 8 рядов.
         comparisons = [
             ("FT_vs_ZS", "MOMENT_large_head_ft", "MOMENT_large_zero_shot"),
             ("FT_vs_BB", "MOMENT_large_head_ft", None),
@@ -133,6 +143,7 @@ def panel_paired_tests(
         )
         if method_lo is None:
             method_lo = bb_method or "B1_moving_average"
+        # Вектор парных разностей метрики по series_id.
         delta = pivot[method_hi].values - pivot[method_lo].values
         try:
             res = wilcoxon(
@@ -153,6 +164,7 @@ def panel_paired_tests(
     else:
         holm_p = [None] * len(primary_rows)
     rows = []
+    # Сборка строк significance с учётом role и Holm.
     for (comp_name, delta, p, boot), ph in zip(primary_rows, holm_p):
         rows.append(
             _paired_row(
@@ -184,6 +196,7 @@ def panel_per_series_deltas(
         pivot = df_panel.pivot(
             index="series_id", columns="method", values=metric
         )
+        # Одна строка на ряд для визуализации разброса дельт.
         for sid in pivot.index:
             rows.append(
                 {
@@ -209,6 +222,7 @@ def panel_leave_one_out(
     # Для каждого исключённого ряда — те же парные тесты на оставшихся 7
     series_ids = sorted(df_panel["series_id"].unique())
     for leave in series_ids:
+        # Подвыборка из 7 рядов без leave-out.
         sub = df_panel[df_panel["series_id"] != leave]
         for comp, hi, lo in (
             ("FT_vs_ZS", "MOMENT_large_head_ft", "MOMENT_large_zero_shot"),
@@ -218,6 +232,7 @@ def panel_leave_one_out(
                 index="series_id", columns="method", values=metric
             )
             delta = pivot[hi].values - pivot[lo].values
+            # Уникальный seed на каждый leave-out для бутстрэпа.
             row = _paired_row(
                 "panel_8_loo",
                 comp,
@@ -238,6 +253,7 @@ def panel_loo_median_deltas(loo_df: pd.DataFrame) -> pd.DataFrame:
     rows = []
     for comp in loo_df["comparison"].unique():
         sub = loo_df[loo_df["comparison"] == comp]
+        # Сводная медиана per-series дельт по типу сравнения.
         rows.append(
             {
                 "comparison": comp,
@@ -264,6 +280,7 @@ def paired_window_bootstrap(
     win_labels = []
     for w in unique_wins:
         mask = window_owners == w
+        # Окно «аномальное», если хотя бы одна точка с y=1.
         win_labels.append(int(np.any(y[mask] > 0)))
     win_labels = np.asarray(win_labels)
     anom_idx = np.where(win_labels == 1)[0]
@@ -274,6 +291,7 @@ def paired_window_bootstrap(
         pts = np.zeros(len(y), dtype=bool)
         for wid in win_ids:
             pts |= window_owners == unique_wins[wid]
+        # Метрики на объединении всех точек выбранных окон.
         return metric_fn(y[pts], s_a[pts]), metric_fn(y[pts], s_b[pts])
 
     # Стратифицированная ресемплировка окон с аномалиями и без
@@ -290,10 +308,12 @@ def paired_window_bootstrap(
         deltas.append(ma - mb)
     deltas = np.asarray(deltas)
     mean_d = float(np.mean(deltas))
+    # Двусторонняя p из доли бутстрэп-дельт по разные стороны нуля.
     p_boot = 2 * min(float(np.mean(deltas <= 0)), float(np.mean(deltas > 0)))
     p_bound = p_boot
     p_note = ""
     if p_boot == 0.0:
+        # Консервативная верхняя граница при нулевой эмпирической p.
         p_bound = 2.0 / n_boot
         p_note = f"p==0; upper_bound_two_sided_2_over_B={p_bound}"
     return {
@@ -322,6 +342,7 @@ def series_198_auxiliary_rows(
     """Вспомогательный анализ ряда 198 (техдизайн 7.2)."""
     test_sl = splits["test"]
     test_y = labels[test_sl]
+    # Индекс окна-владельца для каждой точки test (стратификация).
     owners = test_window_owner_indices(test_ds, len(test_y))
     rows = []
 
@@ -337,15 +358,17 @@ def series_198_auxiliary_rows(
             return float("nan")
         return float(roc_auc_score(y, s))
 
-    # Бутстрэп по окнам для AUC-PR и AUC-ROC на ряду 198
+    # Бутстрэп по окнам для AUC-PR и AUC-ROC на ряду 198.
     for comp, sa, sb in (
         ("FT_vs_ZS", test_scores_ft, test_scores_zs),
         ("FT_vs_BB", test_scores_ft, test_scores_bb),
     ):
         for metric_name, fn in (("auc_pr", ap), ("auc_roc", roc)):
+            # Вспомогательные сравнения FT против ZS и BB.
             boot = paired_window_bootstrap(
                 test_y, sa, sb, owners, fn, seed=seed
             )
+            # При p_boot==0 отчитываем верхнюю границу 2/B.
             p_report = (
                 boot["p_value_bound"]
                 if boot["p_boot"] == 0.0
@@ -373,11 +396,13 @@ def series_198_auxiliary_rows(
                     ),
                 }
             )
+            # role=auxiliary: без Holm и без primary significant_005.
 
     # Дополнительно: Wilcoxon по MSE реконструкции на нормальных окнах test
     test_x = values[test_sl]
     mse_zs = []
     mse_ft = []
+    # MSE реконструкции только на «нормальных» test-окнах.
     for start in test_ds.starts:
         s0 = int(start)
         s1 = min(s0 + test_ds.seq_len, len(test_y))
@@ -385,15 +410,18 @@ def series_198_auxiliary_rows(
         if np.any(lab > 0):
             continue
         seg = slice(s0, s1)
+        # Средний MSE по точкам окна отдельно для ZS и FT.
         mse_zs.append(float(np.mean((test_x[seg] - test_recon_zs[seg]) ** 2)))
         mse_ft.append(float(np.mean((test_x[seg] - test_recon_ft[seg]) ** 2)))
     if len(mse_zs) > 1:
         d_mse = np.array(mse_ft) - np.array(mse_zs)
+        # Парный Wilcoxon по окнам: FT минус ZS по MSE.
         try:
             p_mse = float(wilcoxon(d_mse, alternative="two-sided").pvalue)
         except ValueError:
             p_mse = float("nan")
         boot_m = bootstrap_mean_delta(d_mse, seed=seed)
+        # Строка significance для recon MSE (auxiliary, без Holm).
         rows.append(
             {
                 "level": "series_198",

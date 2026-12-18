@@ -24,14 +24,18 @@ from src.series_period import estimate_period_acf
 from src.ucr import load_ucr_series, make_splits
 from src.windows import WindowDataset
 
+# Функции только для отрисовки и сводных таблиц сдачного ноутбука.
+
 
 def _anomaly_spans(
     ax, seg_lab: np.ndarray, t: np.ndarray, *, y_min: float, y_max: float
 ) -> None:
     """Закрашивает участки с меткой аномалии на оси."""
+    # Бинарная маска меток для поиска непрерывных интервалов.
     in_anom = seg_lab.astype(bool)
     if not in_anom.any():
         return
+    # Границы сегментов: 0→1 старт, 1→0 конец по индексу t.
     changes = np.diff(in_anom.astype(np.int8), prepend=0)
     starts = np.where(changes == 1)[0]
     ends = np.where(np.diff(in_anom.astype(np.int8), append=0) == -1)[0]
@@ -45,11 +49,13 @@ def eda_panel_summary_table() -> pd.DataFrame:
     rows = []
     for uid in PANEL_SERIES_IDS:
         s = load_ucr_series(uid=uid)
+        # У ряда 198 — протокольное разбиение main_series.
         main = uid == 198
         splits = make_splits(s, main_series=main)
         fit_len = splits["fit"].stop - (splits["fit"].start or 0)
         test_sl = splits["test"]
         test_len = test_sl.stop - (test_sl.start or 0)
+        # Считаем аномальные точки только на test-срезе.
         test_anom = int(s.labels[test_sl].sum())
         period = estimate_period_acf(s.values[splits["fit"]], 10, 5000)
         rows.append(
@@ -79,6 +85,7 @@ def eda_data_quality_table() -> pd.DataFrame:
         splits = make_splits(s, main_series=main)
         x = s.values[splits["fit"]].astype(np.float64)
         n = len(x)
+        # Пропуски и бесконечности на fit (до скейлинга в пайплайне).
         nan_n = int(np.isnan(x).sum())
         inf_n = int(np.isinf(x).sum())
         dup_run = int(np.sum(np.diff(x) == 0))
@@ -87,6 +94,7 @@ def eda_data_quality_table() -> pd.DataFrame:
         if sigma < 1e-12:
             z_out = 0.0
         else:
+            # Доля точек за пределами |z|>5 относительно fit.
             z_out = float(np.mean(np.abs((x - mu) / sigma) > 5.0))
         q1, q3 = np.percentile(x, [25, 75])
         iqr = q3 - q1
@@ -94,6 +102,7 @@ def eda_data_quality_table() -> pd.DataFrame:
             iqr_out = 0.0
         else:
             low, high = q1 - 3 * iqr, q3 + 3 * iqr
+            # Классические выбросы по правилу 3·IQR.
             iqr_out = float(np.mean((x < low) | (x > high)))
         rows.append(
             {
@@ -118,6 +127,7 @@ def window_tensor_summary_198() -> pd.DataFrame:
     # fit/val/test с разным stride; средняя доля единиц в input_mask по окнам.
     s = load_ucr_series(uid=198)
     splits = make_splits(s, main_series=True)
+    # Как в обучении: scaler только по fit, затем transform всего ряда.
     scaler = fit_scaler(s.values, splits["fit"])
     values = transform_series(s.values, scaler)
     rows = []
@@ -130,6 +140,7 @@ def window_tensor_summary_198() -> pd.DataFrame:
         n_win = len(ds)
         mask_fracs = []
         x_shapes = set()
+        # Сводим статистику input_mask по всем окнам части.
         for j in range(n_win):
             x, mask, _, _ = ds[j]
             x_shapes.add(tuple(x.shape))
@@ -157,6 +168,7 @@ def plot_series_198_splits(
     fig, ax = plt.subplots(figsize=(14, 4))
     x = np.arange(len(values))
     ax.plot(x, values, lw=0.5, color="steelblue", label="ряд (scaled)")
+    # Глобальный интервал UCR-аномалии для подсветки на графике.
     a0, a1 = anomaly
     ax.axvspan(a0, a1, color="red", alpha=0.15, label="аномалия")
     ax.axvline(MAIN_FIT_END, color="green", ls="--", lw=1, label="конец fit")
@@ -166,6 +178,7 @@ def plot_series_198_splits(
     ax.legend(loc="upper right", fontsize=8)
     fig.tight_layout()
     if save_path:
+        # Опциональный экспорт в файл results/.
         fig.savefig(save_path, dpi=120)
     return fig
 
@@ -184,10 +197,12 @@ def plot_baseline_scores_test(
     fig, ax = plt.subplots(figsize=(12, 3))
     sl = test_slice
     x = np.arange(sl.start, sl.stop)
+    # Метка аномалии в координатах тестового скор-вектора.
     lab = np.zeros(len(scores), dtype=np.int64)
     a0, a1 = anomaly
     lab[max(0, a0 - sl.start) : min(len(lab), a1 - sl.start + 1)] = 1
     ax.plot(x, scores, lw=0.6, color="purple", label="score")
+    # Горизонталь — порог τ, подобранный на val (max).
     ax.axhline(tau, color="gray", ls=":", label=f"τ={tau:.4f}")
     _anomaly_spans(
         ax,
@@ -196,6 +211,7 @@ def plot_baseline_scores_test(
         y_min=float(scores.min()),
         y_max=float(scores.max()),
     )
+    # Правая ось: бинарная метка для сравнения с score.
     ax2 = ax.twinx()
     ax2.fill_between(
         x, 0, lab, color="orange", alpha=0.2, step="mid", label="метка"
@@ -225,6 +241,7 @@ def plot_moment_scores_test(
     save_path: Path | None = None,
 ) -> plt.Figure:
     """Скор MOMENT (SE) на тесте с меткой аномалии и порогом val-max."""
+    # Тот же макет, что у бейзлайна; labels не рисуем отдельно.
     return plot_baseline_scores_test(
         values,
         scores,
@@ -248,16 +265,19 @@ def plot_reconstruction_windows(
     """Панель окон: наблюдение, реконструкция, score SE с метками аномалии."""
     # До четырёх окон вокруг заданных стартов: x, recon, SE и score+метка.
     ds = WindowDataset(values, labels, test_slice, stride=512)
+    # Полная реконструкция test по окнам MOMENT (батч на GPU).
     recon = reconstruct_part(model, ds, batch_size=16, device=device)
     test_x = values[test_slice]
     test_lab = labels[test_slice]
     scores = score_from_recon(test_x, recon, "se")
 
+    # Не больше четырёх строк панели на один рисунок.
     n_panels = min(4, len(window_starts))
     fig, axes = plt.subplots(n_panels, 4, figsize=(14, 2.5 * n_panels))
     if n_panels == 1:
         axes = np.array([axes])
     for i, w_start in enumerate(window_starts[:n_panels]):
+        # Сдвиг глобального старта окна в локальные индексы test.
         local = w_start - test_slice.start
         local = max(0, min(local, len(test_x) - 512))
         seg_x = test_x[local : local + 512]
@@ -265,6 +285,7 @@ def plot_reconstruction_windows(
         seg_s = scores[local : local + 512]
         seg_lab = test_lab[local : local + 512]
         t = np.arange(512)
+        # Общий диапазон Y для колонок x и recon.
         ylo, yhi = float(min(seg_x.min(), seg_r.min())), float(
             max(seg_x.max(), seg_r.max())
         )
@@ -277,6 +298,7 @@ def plot_reconstruction_windows(
         _anomaly_spans(axes[i, 1], seg_lab, t, y_min=ylo, y_max=yhi)
         axes[i, 1].set_title("реконструкция", fontsize=9)
 
+        # Третья колонка: SE по точкам окна.
         axes[i, 2].plot(t, seg_s, lw=0.8, color="crimson")
         _anomaly_spans(
             axes[i, 2],
@@ -287,6 +309,7 @@ def plot_reconstruction_windows(
         )
         axes[i, 2].set_title("score SE", fontsize=9)
 
+        # Четвёртая колонка: score и метка на двух осях.
         ax_s = axes[i, 3]
         ax_s.plot(t, seg_s, lw=0.8, color="crimson", label="score SE")
         _anomaly_spans(
@@ -318,6 +341,7 @@ def plot_reconstruction_windows(
     fig.suptitle("Реконструкция MOMENT на тестовых окнах")
     fig.tight_layout()
     if save_path:
+        # PNG для вставки в ноутбук сдачи.
         fig.savefig(save_path, dpi=120)
     return fig
 
@@ -334,6 +358,7 @@ def plot_reconstruction_windows_demo(
     test_x = values[test_slice]
     test_lab = labels[test_slice]
     rng = np.random.default_rng(42)
+    # Имитация ошибки реконструкции без загрузки весов.
     recon = test_x + rng.normal(0, 0.05, size=test_x.shape)
     scores = score_from_recon(test_x, recon, "se")
 
@@ -343,11 +368,13 @@ def plot_reconstruction_windows_demo(
         axes = np.array([axes])
     for i, w_start in enumerate(window_starts[:n_panels]):
         local = max(0, min(w_start - test_slice.start, len(test_x) - 512))
+        # Фиксированная длина окна 512, как у WindowDataset.
         seg_x = test_x[local : local + 512]
         seg_r = recon[local : local + 512]
         seg_s = scores[local : local + 512]
         seg_lab = test_lab[local : local + 512]
         t = np.arange(512)
+        # Первые три колонки: кривые без отдельной правой оси.
         for col, (seg, color, ttl) in enumerate(
             (
                 (seg_x, "steelblue", "x"),
@@ -378,6 +405,7 @@ def plot_reconstruction_windows_demo(
             t, 0, seg_lab, color="orange", alpha=0.35, step="mid"
         )
         ax_s.set_title("score + метка", fontsize=9)
+    # Заголовок отличает CPU-демо от GPU-прогона.
     fig.suptitle("Демо: панели реконструкции (CPU)")
     fig.tight_layout()
     if save_path:
@@ -392,6 +420,7 @@ def plot_ft_history(
     path = csv_path or RESULTS_DIR / "ft_history.csv"
     df = pd.read_csv(path)
     fig, ax = plt.subplots(figsize=(8, 4))
+    # Лог finetune_head: train_loss и val_mse по эпохам.
     ax.plot(df["epoch"], df["train_loss"], label="train_loss")
     ax.plot(df["epoch"], df["val_mse"], label="val_mse")
     ax.set_xlabel("эпоха")
@@ -418,6 +447,7 @@ def plot_panel_aucpr_bars(
     pivot = df_panel.pivot(
         index="series_id", columns="method", values="auc_pr"
     )
+    # Только методы, присутствующие в metrics_panel.csv.
     cols = [m for m in methods if m in pivot.columns]
     fig, ax = plt.subplots(figsize=(10, 4))
     pivot[cols].plot(kind="bar", ax=ax)
@@ -439,6 +469,7 @@ def plot_working_point_scores(
     save_path: Path | None = None,
 ) -> plt.Figure:
     """График выбранного score и порога (рабочая точка раздела 7)."""
+    # Прокси к общему шаблону test-score + τ.
     return plot_baseline_scores_test(
         values, scores, test_slice, anomaly, tau, title, save_path
     )
@@ -450,6 +481,7 @@ def notebook_demo_plots_cpu() -> None:
     from src.pipeline_main import prepare_series_context
 
     ctx = prepare_series_context(198, main_series=True)
+    # 1) Разбиение ряда 198 на fit/val/test.
     plot_series_198_splits(
         ctx["values"],
         ctx["labels"],
@@ -457,6 +489,7 @@ def notebook_demo_plots_cpu() -> None:
         save_path=RESULTS_DIR / "_notebook_demo_series198.png",
     )
     a0, _ = ctx["series"].anomaly
+    # Старты окон вокруг известной аномалии UCR.
     starts = [a0 - 256, a0, a0 + 256, a0 + 512]
     plot_reconstruction_windows_demo(
         ctx["values"],
@@ -466,6 +499,7 @@ def notebook_demo_plots_cpu() -> None:
         save_path=RESULTS_DIR / "_notebook_demo_recon_panels.png",
     )
     rng = np.random.default_rng(0)
+    # 3) Синтетический score и порог по max на «val»-длине.
     fake_scores = rng.exponential(
         0.1, size=ctx["splits"]["test"].stop - ctx["splits"]["test"].start
     )
@@ -485,4 +519,5 @@ def notebook_demo_plots_cpu() -> None:
         title="Демо: FT score на тесте",
         save_path=RESULTS_DIR / "_notebook_demo_ft_scores.png",
     )
+    # Освобождаем фигуры после серии savefig.
     plt.close("all")
