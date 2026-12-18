@@ -37,6 +37,7 @@ def clear_results_dir(
     for p in results_dir.iterdir():
         if p.name in preserve:
             continue
+        # Удаляем csv/npz старых прогонов; конфиг и оценка бюджета — в save.
         if p.is_file():
             p.unlink()
         elif p.is_dir():
@@ -47,6 +48,7 @@ def clear_results_dir(
 
 def git_commit_hash() -> str:
     """Текущий коммит git или unknown."""
+    # Для run_manifest: привязка артефактов к ревизии репозитория.
     try:
         out = subprocess.check_output(
             ["git", "rev-parse", "HEAD"],
@@ -63,6 +65,7 @@ def list_result_files(results_dir: Path | None = None) -> list[dict[str, Any]]:
     """Список файлов в results/ с mtime UTC."""
     results_dir = results_dir or RESULTS_DIR
     rows = []
+    # Рекурсивный список для аудита после прогона.
     for p in sorted(results_dir.rglob("*")):
         if p.is_file():
             rows.append(
@@ -84,6 +87,7 @@ def write_run_manifest(
 ) -> Path:
     """Пишет run_manifest.json после полного прогона."""
     results_dir = results_dir or RESULTS_DIR
+    # Снимок results/: хэш конфига, git и перечень файлов с mtime.
     manifest = {
         "config_sha256": config_sha256,
         "git_commit": git_commit_hash(),
@@ -93,6 +97,7 @@ def write_run_manifest(
         "files": list_result_files(results_dir),
     }
     path = results_dir / "run_manifest.json"
+    # UTF-8 JSON для воспроизводимости путей и вспомогательных полей.
     path.write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
     )
@@ -107,11 +112,13 @@ def read_budget_estimate_seconds(results_dir: Path | None = None) -> float:
     est_path = results_dir / "run_budget_estimate.csv"
     if not est_path.is_file():
         return 0.0
+    # Строка stage=TOTAL — суммарная оценка из run_budget_estimate.
     with open(est_path, encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
     for row in reversed(rows):
         if row.get("stage") == "TOTAL":
             return float(row["seconds_est"])
+    # Запасной вариант: последняя строка, если TOTAL не помечена.
     if rows:
         return float(rows[-1].get("seconds_est", 0))
     return 0.0
@@ -132,6 +139,7 @@ def ensure_run_budget_summary_estimate(
     run_budget_min = int(math.ceil(estimate_minutes * 1.3 / 5.0) * 5)
     summary_path = results_dir / "run_budget_summary.json"
     summary: dict[str, Any] = {}
+    # Не затираем поля фактического прогона, если файл уже есть.
     if summary_path.exists():
         summary = json.loads(summary_path.read_text(encoding="utf-8"))
     summary["estimate_seconds"] = estimate_seconds
@@ -139,6 +147,7 @@ def ensure_run_budget_summary_estimate(
     summary["run_budget_min"] = summary.get("run_budget_min", run_budget_min)
     summary["total_seconds"] = estimate_seconds
     summary["total_minutes"] = estimate_minutes
+    # Записываем только оценку, если полного прогона ещё не было.
     summary_path.write_text(
         json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
     )
@@ -157,6 +166,7 @@ def update_run_budget_summary_actual(
     ensure_run_budget_summary_estimate(results_dir)
     summary_path = results_dir / "run_budget_summary.json"
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    # Факт wall-time и UTC-метки поверх полей estimate_*.
     summary["actual_seconds"] = actual_seconds
     summary["actual_minutes"] = actual_seconds / 60.0
     summary["run_start_utc"] = run_start_utc
@@ -167,6 +177,7 @@ def update_run_budget_summary_actual(
         else read_budget_estimate_seconds(results_dir)
     )
     if est > 0:
+        # Сохраняем оценку в summary даже после фактического прогона.
         summary["estimate_seconds"] = float(est)
         summary["estimate_minutes"] = float(est) / 60.0
         summary["total_seconds"] = float(est)

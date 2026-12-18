@@ -25,6 +25,8 @@ TUTORIAL_CITATION = (
 )
 PUBLISHED_ADJ_BEST_F1 = 0.968910
 
+# Сверка tutorial .out, нашего pipeline и манифеста UCR txt для ряда 198.
+
 OUT_PATH = (
     PROJECT_ROOT
     / "data/moment_tutorial/198_UCR_Anomaly_tiltAPB2_50000_124159_124985.out"
@@ -40,6 +42,7 @@ def ensure_out_file() -> Path:
     """Скачивает .out туториала при отсутствии."""
     if OUT_PATH.is_file():
         return OUT_PATH
+    # Ленивая загрузка эталонного .out из репозитория MOMENT.
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     urllib.request.urlretrieve(OUT_URL, OUT_PATH)
     return OUT_PATH
@@ -50,13 +53,16 @@ def load_moment_out_raw(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Читает .out: значения и метки как в файле (без масштабирования)."""
     ensure_out_file()
+    # header=0 — как pandas по умолчанию; none — сырой числовой столбец.
     if header == "none":
         df = pd.read_csv(OUT_PATH, header=None)
     else:
         df = pd.read_csv(OUT_PATH, header=0)
+    # Интерполяция пропусков в значениях ряда (как в туториале).
     series_col = pd.to_numeric(df.iloc[:, 0], errors="coerce")
     series_col.interpolate(method="cubic", inplace=True)
     raw = series_col.values.astype(np.float64)
+    # Метки аномалии — последний столбец, NaN → 0.
     labels = df.iloc[:, -1].fillna(0).values.astype(np.int64)
     return raw, labels
 
@@ -90,6 +96,7 @@ def _zs_test_metrics(
 ) -> dict:
     """Метрики ZS на test с τ по val (max)."""
     # τ по SE на val (max), затем evaluate_scores на test.
+    # Val и test: одинаковый ZS-модель и stride окон.
     val_recon = reconstruct_part(
         model,
         WindowDataset(scaled, labels, val_slice, STRIDE_EVAL),
@@ -106,6 +113,7 @@ def _zs_test_metrics(
         device=device,
     )
     test_scores = score_from_recon(scaled[test_slice], test_recon, "se")
+    # evaluate_scores: порог τ, AUC и adj_best_f1 на test.
     return evaluate_scores(
         labels[test_slice],
         test_scores,
@@ -124,6 +132,7 @@ def pipeline_zero_shot_adj_best_f1(
     batch_size: int = 32,
 ) -> float:
     """Наш pipeline: WindowDataset, склейка окон, SE, adjbestf1 на test."""
+    # Упрощённая строка b/c: только test, порог по adjbestf1.
     test_ds = WindowDataset(values, labels, test_slice, STRIDE_EVAL)
     recon = reconstruct_part(
         model, test_ds, batch_size=batch_size, device=device
@@ -137,6 +146,7 @@ def assert_out_txt_values_identical(tol: float = 0.0) -> float:
     """Жёсткая проверка: .out (header=None) и UCR txt — те же значения."""
     raw_out, _ = load_moment_out_raw(header="none")
     txt = load_ucr_series(uid=198)
+    # Побайтовое согласование значений ряда до любых checkpoint-метрик.
     diff = float(np.max(np.abs(raw_out - txt.values)))
     if diff > tol:
         raise RuntimeError(
@@ -158,6 +168,7 @@ def run_protocol_checkpoints(
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
     if dry_run:
+        # Минимальный csv без загрузки MOMENT (smoke ноутбука).
         df = pd.DataFrame([{"row_id": "dry_run", "source": "skipped"}])
         df.to_csv(RESULTS_DIR / "protocol_checkpoint.csv", index=False)
         return df
@@ -168,11 +179,15 @@ def run_protocol_checkpoints(
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
 
+    # Жёсткий стоп: расхождение .out и txt недопустимо для строки c/d.
     max_diff = assert_out_txt_values_identical(tol=0.0)
+    # Одна ZS large на все строки таблицы (b, c, d).
     model = load_moment_model(model_size, finetune=False, device=device)
     ctx = prepare_series_context(198, main_series=True)
+    # Val для строк b/c берём из split txt (не из хвоста .out).
     val_sl = ctx["splits"]["val"]
 
+    # Строка a — эталон из ноутбука, без пересчёта моделью.
     rows: list[dict] = [
         {
             "row_id": "a_published",
@@ -190,6 +205,7 @@ def run_protocol_checkpoints(
         }
     ]
 
+    # Строки b и c: масштабирование .out train_end=50000, test — хвост.
     for row_id, header in (
         ("b_out_header0", 0),
         ("c_out_header_none", "none"),
@@ -199,6 +215,7 @@ def run_protocol_checkpoints(
         )  # type: ignore[arg-type]
         scaled = scale_series_moment(raw)
         test_sl = slice(TRAIN_END_MOMENT, len(scaled))
+        # Границы аномалии из меток файла (0-based).
         a0, a1 = anomaly_span_from_labels(labels)
         m = _zs_test_metrics(
             scaled,
@@ -210,6 +227,7 @@ def run_protocol_checkpoints(
             device,
             batch_size,
         )
+        # Метрики test после scaler на train_end=50000.
         rows.append(
             {
                 "row_id": row_id,
@@ -229,6 +247,7 @@ def run_protocol_checkpoints(
             }
         )
 
+    # Строка d: наш UCR txt, split сдачи и тот же ZS-протокол.
     series = ctx["series"]
     values, labels, splits = ctx["values"], ctx["labels"], ctx["splits"]
     test_sl = splits["test"]
@@ -261,5 +280,6 @@ def run_protocol_checkpoints(
     )
 
     df = pd.DataFrame(rows)
+    # Справочная таблица для сравнения с опубликованным adj_best_f1.
     df.to_csv(RESULTS_DIR / "protocol_checkpoint.csv", index=False)
     return df

@@ -33,6 +33,7 @@ def run_baselines_main(
     """
     # Стандартизация 198, BB на val, метрики B0–B2 на test → metrics_main.
     if config is None:
+        # Приоритет сохранённого run_config из results/ над DEFAULT.
         cfg_path = RESULTS_DIR / "run_config.json"
         if cfg_path.exists():
             import json
@@ -45,6 +46,7 @@ def run_baselines_main(
     control_randomness(config["seed"])
     series = load_ucr_series(uid=198)
     splits = make_splits(series, main_series=True)
+    # Scaler только по fit; val/test без утечки статистики.
     scaler = fit_scaler(series.values, splits["fit"])
     values = transform_series(series.values, scaler)
 
@@ -57,6 +59,7 @@ def run_baselines_main(
     config["best_baseline"] = bb
 
     rows = []
+    # Три бейзлайна; флаг is_bb отмечает выбранный на val.
     for method in ["B0_zscore", "B1_moving_average", "B2_isolation_forest"]:
         t0 = time.perf_counter()
         m = evaluate_baseline_on_test(
@@ -75,6 +78,7 @@ def run_baselines_main(
     df = pd.DataFrame(rows)
     path = results_path or RESULTS_DIR / "metrics_main.csv"
     df.to_csv(path, index=False)
+    # Обновляем run_config.json с полем best_baseline.
     save_config(config)
     return df
 
@@ -90,9 +94,11 @@ def prepare_series_context(
     Возвращает:
         Словарь с series, values, labels, splits, scaler.
     """
+    # Общий контекст для checkpoint, trial_budget и панельного прогона.
     series = load_ucr_series(uid=uid)
     splits = make_splits(series, main_series=main_series and uid == 198)
     scaler = fit_scaler(series.values, splits["fit"])
+    # Стандартизованный ряд — вход для окон и MOMENT.
     values = transform_series(series.values, scaler)
     return {
         "series": series,

@@ -21,12 +21,15 @@ from src.scores import score_from_recon
 from src.timing import timed
 from src.windows import WindowDataset, stitch_window_predictions
 
+# Инференс и FT головы — единый контракт с WindowDataset / stitch.
+
 
 class MomentModelCache:
     """Две модели (ZS/FT) один раз; сброс весов через state_dict."""
 
     def __init__(self, model_size: str = "large", device: str | None = None):
         """Загружает пары ZS/FT и сохраняет снимок предобученных весов."""
+        # Две копии весов: zero-shot и fine-tune без повторного download.
         self.model_size = model_size
         self.device = device or (
             "cuda" if torch.cuda.is_available() else "cpu"
@@ -44,6 +47,7 @@ class MomentModelCache:
 
     def reset_zero_shot(self):
         """Сбрасывает ZS-модель к предобученным весам."""
+        # Восстановление снимка encoder+голова до любых FT-попыток.
         self.model_zs.load_state_dict(self._pretrained_state)
         self.model_zs.eval()
         return self.model_zs
@@ -87,6 +91,7 @@ def load_moment_model(
     # from_pretrained с заморозкой тела при finetune
     model_id = resolve_model_id(model_size)
     kwargs: dict[str, Any] = {"task_name": "reconstruction"}
+    # FT: обучаем только reconstruction-head, тело заморожено.
     if finetune:
         kwargs.update(
             {
@@ -98,6 +103,7 @@ def load_moment_model(
         )
     model = MOMENTPipeline.from_pretrained(model_id, model_kwargs=kwargs)
     model.init()
+    # float() для согласованности с MSE и батчами DataLoader.
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
     model = model.to(device).float()
@@ -139,7 +145,7 @@ def reconstruct_part(
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False)
     recon_windows: List[np.ndarray] = []
 
-    # Прогон батчей и сбор окон реконструкции
+    # Прогон батчей и сбор окон реконструкции.
     with timed(
         "moment_infer_batches", n_windows=len(dataset), batch_size=batch_size
     ):
@@ -150,8 +156,10 @@ def reconstruct_part(
                 x, input_mask = batch[0], batch[1]
             x = x.to(device).float()
             input_mask = input_mask.to(device)
+            # Без маски обучения — чистый forward reconstruction.
             out = model(x_enc=x, input_mask=input_mask)
             rec = out.reconstruction.detach().cpu().numpy()
+            # Канал 0 — одномерный ряд в формате MOMENT [B, 1, seq_len].
             for i in range(rec.shape[0]):
                 recon_windows.append(rec[i, 0, :])
 
@@ -161,6 +169,7 @@ def reconstruct_part(
         n_windows=len(recon_windows),
         length_part=length,
     ):
+        # Склейка окон в 1d ряд той же длины, что и part_slice.
         windows_arr = np.stack(recon_windows, axis=0)
         return stitch_window_predictions(
             windows_arr, length, seq_len=dataset.seq_len
@@ -191,6 +200,7 @@ def moment_scores_for_splits(
     Возвращает:
         (val_scores, test_scores, runtime_test_s).
     """
+    # Окна val/test с eval-stride (обычно равен seq_len).
     val_ds = WindowDataset(values, labels, splits["val"], stride_eval)
     test_ds = WindowDataset(values, labels, splits["test"], stride_eval)
 
@@ -203,6 +213,7 @@ def moment_scores_for_splits(
     )
     runtime = time.perf_counter() - t0
 
+    # Score = ошибка реконструкции по точкам (не по окнам).
     val_x = values[splits["val"]]
     test_x = values[splits["test"]]
     val_scores = score_from_recon(val_x, val_recon)
@@ -262,6 +273,7 @@ def finetune_head(
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
 
+    # Режим train: обновляются только requires_grad параметры головы.
     model.train()
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
     print(f"Обучаемых параметров: {trainable}")
@@ -269,10 +281,12 @@ def finetune_head(
     optimizer = torch.optim.Adam(
         filter(lambda p: p.requires_grad, model.parameters()), lr=cfg.lr
     )
+    # MSE по элементам: маска input_mask задаёт валидные позиции.
     criterion = torch.nn.MSELoss(reduction="none")
     masker = Masking(mask_ratio=cfg.mask_ratio, patch_len=8)
     gen = torch.Generator().manual_seed(cfg.seed)
 
+    # shuffle на fit-окнах; val идёт отдельным reconstruct_part.
     loader = DataLoader(
         train_ds,
         batch_size=cfg.batch_size,
@@ -282,13 +296,14 @@ def finetune_head(
 
     CHECKPOINTS_DIR.mkdir(parents=True, exist_ok=True)
     ckpt_path = CHECKPOINTS_DIR / checkpoint_name
+    # Early stopping по val-MSE; лучшие веса — только головы в ckpt_path.
     best_val = float("inf")
     best_epoch = 0
     best_state = None
     patience_left = cfg.patience
     history: List[dict] = []
 
-    # Цикл эпох: masked MSE на fit, val-MSE для early stopping
+    # Цикл эпох: masked MSE на fit, val-MSE для early stopping.
     for epoch in range(cfg.max_epochs):
         model.train()
         train_losses = []
@@ -300,12 +315,14 @@ def finetune_head(
             for x, input_mask, _, _ in loader:
                 x = x.to(device).float()
                 input_mask = input_mask.to(device)
+                # Случайная patch-маска только на обучении (не на val).
                 mask = masker.generate_mask(x, input_mask=input_mask)
                 optimizer.zero_grad()
                 out = model(x_enc=x, input_mask=input_mask, mask=mask)
                 rec = out.reconstruction
                 per_elem = criterion(rec, x)
                 m = input_mask.unsqueeze(1)
+                # Среднее MSE только по не-padding позициям маски.
                 loss = (per_elem * m).sum() / m.sum().clamp(min=1.0)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(
@@ -315,6 +332,7 @@ def finetune_head(
                 optimizer.step()
                 train_losses.append(float(loss.detach().cpu()))
 
+        # Средний train_loss за эпоху — для лога, не для early stop.
         # Валидация: полная реконструкция val без маски
         model.eval()
         with timed(
@@ -341,6 +359,7 @@ def finetune_head(
 
         # Сохранение лучшего чекпоинта и счётчик patience
         if val_mse < best_val - 1e-8:
+            # Улучшение val-MSE: сбрасываем patience и пишем чекпоинт.
             best_val = val_mse
             best_epoch = epoch + 1
             best_state = {
@@ -352,9 +371,11 @@ def finetune_head(
         else:
             patience_left -= 1
             if patience_left <= 0:
+                # patience исчерпан без улучшения val-MSE.
                 print("Early stopping")
                 break
 
+    # Загружаем лучшие веса головы перед возвратом в инференс.
     if best_state is not None:
         model.load_state_dict(best_state)
     model.eval()

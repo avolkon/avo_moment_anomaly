@@ -46,6 +46,7 @@ def _window_counts(
     Возвращает:
         (n_val, n_test, n_fit).
     """
+    # Те же splits и stride, что и в полном прогоне для uid.
     ctx = prepare_series_context(uid, main_series=main_series and uid == 198)
     values = ctx["values"]
     labels = ctx["labels"]
@@ -91,6 +92,7 @@ def extrapolate_from_trial(
     t_epoch = float(ft_row["seconds"])
     n_fit_198 = int(ft_row["n_fit_windows"])
 
+    # Линейная оценка: секунды инференса / число окон val+test.
     per_window_infer = t_inf_198 / max(n_win_inf_198, 1)
 
     # Ряд 198 (MAX_EPOCHS_MAIN): ZS+FT инференс и обучение.
@@ -101,10 +103,12 @@ def extrapolate_from_trial(
 
     panel_total = 0.0
     panel_detail: list[dict[str, Any]] = []
+    # Каждый ряд панели: 2×инференс + FT с масштабом по n_fit.
     for uid in panel_series_ids:
         n_val, n_test, n_fit = _window_counts(uid, main_series=False)
         n_inf = n_val + n_test
         infer_s = 2 * per_window_infer * n_inf
+        # Эпохи panel умножаются на отношение fit-окон к ряду 198.
         ft_s = t_epoch * max_epochs_panel * (n_fit / max(n_fit_198, 1))
         series_s = infer_s + ft_s
         panel_total += series_s
@@ -118,6 +122,7 @@ def extrapolate_from_trial(
         )
 
     # Вторая загрузка весов FT в пробе; в полном прогоне — больше.
+    # Запас на повторные load весов и этап бейзлайнов.
     t_setup = t_load * 2.5
     baselines_s = 30.0
     total_s = (
@@ -157,6 +162,7 @@ def propose_run_config(
     # Экстраполяция из trial_timing и пошаговое ужатие панели/эпох под потолок.
     cfg = dict(base_config or DEFAULT_CONFIG)
     device = str(timing_df.iloc[0].get("device", "cuda"))
+    # На CPU пробный замер → small для реалистичной экстраполяции.
     model_size = "small" if device == "cpu" else "large"
 
     max_epochs_main = int(cfg["max_epochs_main"])
@@ -176,6 +182,7 @@ def propose_run_config(
             ep_panel,
             model_size,
         )
+        # Запас 30% к сырой экстраполяции, округление вверх до 5 мин.
         budget_min = _round_budget_minutes(extra["total_minutes"] * 1.3)
         stage_timeout_s = int(
             2
@@ -185,6 +192,7 @@ def propose_run_config(
             )
         )
         out = dict(cfg)
+        # Дублируем ключи в верхнем регистре для ноутбука и run_config.
         out.update(
             {
                 "trial_run": False,
@@ -207,15 +215,19 @@ def propose_run_config(
         out["extrapolation_detail"] = extra
         return out
 
+    # Базовый прогон без сокращений; цикл while может пересобрать конфиг.
     proposed = _build(panel_ids, max_epochs_main, max_epochs_panel)
 
+    # Цепочка сокращений техдизайна, пока RUN_BUDGET_MIN выше потолка.
     while proposed["RUN_BUDGET_MIN"] > session_ceiling_min:
         if max_epochs_panel > 5:
+            # Первый шаг: уменьшить эпохи FT на панели до 5.
             max_epochs_panel = 5
             reductions.append("MAX_EPOCHS_PANEL_10_to_5")
             proposed = _build(panel_ids, max_epochs_main, max_epochs_panel)
             continue
         if len(panel_ids) > 6:
+            # Второй шаг: сократить панель до шести id из техдизайна.
             panel_ids = list(PANEL_6_SERIES_IDS)
             reductions.append("PANEL_8_to_6")
             proposed = _build(panel_ids, max_epochs_main, max_epochs_panel)
@@ -238,6 +250,7 @@ def save_proposed_config(proposed: dict[str, Any]) -> Path:
     """
     path = RESULTS_DIR / "run_config_proposed.json"
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    # detail вложен отдельно; sha256 — по «плоскому» конфигу без вложенности.
     export = {k: v for k, v in proposed.items() if k != "extrapolation_detail"}
     export["extrapolation_detail"] = proposed.get("extrapolation_detail", {})
     from src.config import config_for_hash

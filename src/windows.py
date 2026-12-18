@@ -89,6 +89,7 @@ class WindowDataset(Dataset):
         """
         start_local = int(self.starts[idx])
         end_local = start_local + self.seq_len
+        # Срез значений и меток в локальных координатах part_slice.
         seg = self._values[start_local:end_local]
         seg_lab = self._labels[start_local:end_local]
 
@@ -105,6 +106,7 @@ class WindowDataset(Dataset):
         x = torch.tensor(seg, dtype=torch.float32).unsqueeze(0)
         lab = torch.tensor(seg_lab, dtype=torch.int64).unsqueeze(0)
         input_mask = torch.tensor(mask, dtype=torch.float32)
+        # global_start — для отладки и привязки к полному ряду.
         global_start = self.part_start + max(0, start_local)
         return x, input_mask, lab, global_start
 
@@ -128,10 +130,12 @@ def stitch_window_predictions(
     """
     if windows.size == 0:
         return np.zeros(length, dtype=np.float64)
+    # Разворачиваем N×seq_len в линейный буфер для префикса и хвоста.
     flat = np.asarray(windows, dtype=np.float64).reshape(-1)
     # Хвост n_unique из конца последнего окна (stride=seq_len).
     n_unique = seq_len - flat.shape[0] + length
     prefix_len = seq_len * (length // seq_len)
+    # Короткая часть: всё берём из начала flat без хвостового окна.
     if prefix_len >= length or n_unique <= 0:
         out = flat[:length]
     elif n_unique > seq_len:
@@ -140,6 +144,7 @@ def stitch_window_predictions(
             f"n_unique={n_unique}"
         )
     else:
+        # Длинная часть: блоки stride=seq_len + уникальный хвост.
         parts = []
         if prefix_len > 0:
             parts.append(flat[:prefix_len])
@@ -200,6 +205,7 @@ def stitch_scores_fixed(
     cnt = np.zeros(length, dtype=np.float64)
     seq_len = dataset.seq_len
 
+    # Список score по окнам: усреднение перекрытий как в stitch_scores.
     for scores, start_local in zip(per_window, dataset.starts):
         s = int(start_local)
         valid_len = min(seq_len, length - s)

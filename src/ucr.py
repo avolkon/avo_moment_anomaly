@@ -67,6 +67,7 @@ def _load_manifest() -> dict[int, dict]:
     Возвращает:
         Словарь id -> запись манифеста.
     """
+    # JSON: список рядов панели и основного 198 с sha256 файлов.
     with open(MANIFEST_PATH, encoding="utf-8") as fh:
         rows = json.load(fh)
     return {int(r["id"]): r for r in rows}
@@ -87,6 +88,7 @@ def load_ucr_series(
     if path is None:
         if uid is None:
             raise ValueError("Нужен path или uid")
+        # Путь к txt из манифеста (фиксированный набор рядов).
         entry = manifest[uid]
         path = UCR_DIR / entry["file"]
     else:
@@ -100,12 +102,13 @@ def load_ucr_series(
     if entry is None:
         raise ValueError(f"Ряд {uid} отсутствует в манифесте")
 
-    # Чтение: один столбец, возможно в одну строку
+    # Чтение: один столбец, возможно в одну строку.
     raw = path.read_text(encoding="utf-8").split()
     values = np.asarray(raw, dtype=np.float64)
     if np.isnan(values).any():
         raise ValueError(f"NaN в ряду {path.name}")
 
+    # Контроль целостности данных по манифесту sha256.
     file_hash = _file_sha256(path)
     expected = entry["sha256"]
     if file_hash != expected:
@@ -120,11 +123,13 @@ def load_ucr_series(
     a_start_1 = int(m.group(4))
     a_end_1 = int(m.group(5))
 
+    # Индексы в имени файла — 1-based; массив — 0-based.
     a_start = a_start_1 - 1
     a_end = a_end_1 - 1
     labels = np.zeros(len(values), dtype=np.int8)
     labels[a_start : a_end + 1] = 1
 
+    # Инварианты UCR: аномалия только в test, длина совпадает с именем.
     assert labels[:train_end].sum() == 0
     assert labels.sum() == a_end - a_start + 1
     assert a_start >= train_end
@@ -163,10 +168,12 @@ def make_splits(
     train_end = series.train_end
 
     if main_series and series.uid == 198:
+        # Техдизайн сдачи: 0–40k fit, 40–50k val, далее test.
         fit = slice(0, MAIN_FIT_END)
         val = slice(MAIN_FIT_END, MAIN_VAL_END)
         test = slice(MAIN_VAL_END, length)
     else:
+        # Панель: val — хвост train-префикса без утечки в test.
         val_len = int(train_end * val_frac)
         val_len = max(1, val_len)
         fit_end = train_end - val_len
@@ -175,6 +182,7 @@ def make_splits(
         test = slice(train_end, length)
 
     a0, a1 = series.anomaly
+    # Аномалия целиком лежит в test (нет утечки в fit/val).
     assert a0 >= test.start and a1 < test.stop
     assert series.labels[fit].sum() == 0
     assert series.labels[val].sum() == 0
