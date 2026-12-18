@@ -1,0 +1,23 @@
+stage,operation,seconds_est,notes,n_fit
+protocol_checkpoint_ab,zs_infer_out_and_txt,23.111368885057473,load + 2× test-198 infer large,
+moment_model_cache_init,moment_model_cache_init,37.03987,,
+baselines_main,baselines,4.398182147999978,,
+moment_zs_main,infer_val_test,2.593862,,
+moment_zs_main,metrics,0.0012708367717445123,,
+moment_ft_main,finetune_epochs_train_valrecon,949.472175862069,63.30s/epoch GPU trial-scaled,
+moment_infer_post_ft_main,infer_val_test,2.593862,,
+moment_infer_post_ft_main,metrics,0.0012708367717445123,,
+panel_198,panel_series_total,640.1191745747127,,310.0
+panel_199,panel_series_total,640.2951708990294,,247.0
+panel_152,panel_series_total,632.4561224411488,,54.0
+panel_167,panel_series_total,635.168818003593,,122.0
+panel_195,panel_series_total,634.8211598251447,,104.0
+panel_182,panel_series_total,633.028322623228,,22.0
+panel_209,panel_series_total,637.5017995133638,,116.0
+panel_163,panel_series_total,633.0907471902538,,60.0
+panel_total,panel_8,5086.481315070474,,
+extended_section7,recon_plus_metrics_interleaved,137.3756644482775,interleaved_gpu~24.5s×4 passes×2 methods,
+statistics_auxiliary,series_198_loo_significance,90.0,,
+section7_auxiliary,working_point_extended_variants,330.0,"overlap128 ZS+FT, discord×9 series, downsample ref, VUS CPU",
+statistics,wilcoxon_bootstrap,45.0,,
+TOTAL,sum,6708.06884208742,,

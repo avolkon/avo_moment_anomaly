@@ -1,0 +1,47 @@
+Всего нарушений: 128
+  docstring: 47
+  long_fn_comment: 62
+  module_doc: 1
+  nb_cell_comment: 18
+--- примеры (до 40) ---
+[long_fn_comment] src/baselines.py: score_b2_isolation_forest — тело 29 строк без внутреннего # комментария
+[long_fn_comment] src/baselines.py: bb_selection_val_rows — тело 21 строк без внутреннего # комментария
+[long_fn_comment] src/event_metrics.py: event_precision_recall_f1 — тело 28 строк без внутреннего # комментария
+[long_fn_comment] src/extended_compare.py: grid_extended_rows — тело 18 строк без внутреннего # комментария
+[long_fn_comment] src/metrics.py: _pa_metrics — тело 19 строк без внутреннего # комментария
+[long_fn_comment] src/metrics.py: evaluate_scores — тело 31 строк без внутреннего # комментария
+[docstring] src/metrics.py: _f1_score_pa — нет docstring с кириллицей
+[long_fn_comment] src/metrics.py: adjust_predicts — тело 21 строк без внутреннего # комментария
+[long_fn_comment] src/moment_interleaved.py: interleaved_scores_part — тело 35 строк без внутреннего # комментария
+[long_fn_comment] src/moment_model.py: load_moment_model — тело 20 строк без внутреннего # комментария
+[long_fn_comment] src/moment_model.py: reconstruct_part — тело 27 строк без внутреннего # комментария
+[long_fn_comment] src/moment_model.py: finetune_head — тело 83 строк без внутреннего # комментария
+[docstring] src/moment_model.py: __init__ — нет docstring с кириллицей
+[long_fn_comment] src/notebook_viz.py: eda_panel_summary_table — тело 25 строк без внутреннего # комментария
+[long_fn_comment] src/notebook_viz.py: eda_data_quality_table — тело 39 строк без внутреннего # комментария
+[long_fn_comment] src/notebook_viz.py: window_tensor_summary_198 — тело 27 строк без внутреннего # комментария
+[long_fn_comment] src/notebook_viz.py: plot_baseline_scores_test — тело 23 строк без внутреннего # комментария
+[long_fn_comment] src/notebook_viz.py: plot_reconstruction_windows — тело 43 строк без внутреннего # комментария
+[long_fn_comment] src/notebook_viz.py: plot_reconstruction_windows_demo — тело 37 строк без внутреннего # комментария
+[long_fn_comment] src/notebook_viz.py: notebook_demo_plots_cpu — тело 28 строк без внутреннего # комментария
+[docstring] src/pipeline_full.py: _moment_metrics — нет docstring с кириллицей
+[long_fn_comment] src/pipeline_full.py: _moment_metrics — тело 27 строк без внутреннего # комментария
+[long_fn_comment] src/pipeline_full.py: run_full_pipeline — тело 337 строк без внутреннего # комментария
+[docstring] src/pipeline_full.py: __init__ — нет docstring с кириллицей
+[docstring] src/pipeline_full.py: __len__ — нет docstring с кириллицей
+[docstring] src/pipeline_full.py: eval_fn — нет docstring с кириллицей
+[long_fn_comment] src/pipeline_main.py: run_baselines_main — тело 41 строк без внутреннего # комментария
+[long_fn_comment] src/protocol_checkpoint.py: _zs_test_metrics — тело 22 строк без внутреннего # комментария
+[long_fn_comment] src/protocol_checkpoint.py: run_protocol_checkpoints — тело 89 строк без внутреннего # комментария
+[long_fn_comment] src/repro.py: collect_versions — тело 31 строк без внутреннего # комментария
+[docstring] src/run_artifacts.py: _utc_iso — нет docstring с кириллицей
+[long_fn_comment] src/run_artifacts.py: clear_results_dir — тело 18 строк без внутреннего # комментария
+[long_fn_comment] src/run_artifacts.py: ensure_run_budget_summary_estimate — тело 17 строк без внутреннего # комментария
+[long_fn_comment] src/run_artifacts.py: update_run_budget_summary_actual — тело 20 строк без внутреннего # комментария
+[long_fn_comment] src/section7.py: run_extended_section7 — тело 38 строк без внутреннего # комментария
+[long_fn_comment] src/section7_auxiliary.py: upsample_repeat — тело 17 строк без внутреннего # комментария
+[long_fn_comment] src/section7_auxiliary.py: discord_scores — тело 22 строк без внутреннего # комментария
+[long_fn_comment] src/section7_auxiliary.py: overlap_median_recon_scores — тело 26 строк без внутреннего # комментария
+[docstring] src/section7_auxiliary.py: _aux_row — нет docstring с кириллицей
+[docstring] src/section7_auxiliary.py: _write_group_csv — нет docstring с кириллицей
+... ещё 88

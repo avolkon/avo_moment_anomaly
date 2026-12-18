@@ -17,7 +17,19 @@ lightning_logs/
 data/UCR_TimeSeriesAnomalyDatasets2021.zip
 data/*.zip
 
+# Артефакты прогонов (в git только run_config.json и .gitkeep)
+results/*
+!results/.gitkeep
+!results/run_config.json
+!results/run_budget_estimate.csv
+results/dry_run/
+
 # Системное
 .DS_Store
 Thumbs.db
 desktop.ini
+data_ucr/
+
+data_ucr_test/
+pm_run/
+
