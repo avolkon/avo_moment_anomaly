@@ -59,9 +59,6 @@
       "code": "c06_title_data_standalone_data_cell__sha256_.py"
     },
     {
-      "code": "c06_title_data_standalone_data_cell__sha256___part2.py"
-    },
-    {
       "code": "c07_title_data_standalone_data_cell_ensure_d.py"
     },
     {
@@ -74,19 +71,10 @@
       "code": "c09_title_1_ucr_ucrseries__file_sha256__load.py"
     },
     {
-      "code": "c09_title_1_ucr_ucrseries__file_sha256__load__part2.py"
-    },
-    {
       "code": "c10_title_1_notebook_viz__anomaly_spans_note.py"
     },
     {
-      "code": "c10_title_1_notebook_viz__anomaly_spans_note__part2.py"
-    },
-    {
       "code": "c11_title_1_notebook_viz_plot_reconstruction.py"
-    },
-    {
-      "code": "c11_title_1_notebook_viz_plot_reconstruction__part2.py"
     },
     {
       "code": "c12_title_1_eda_таблицы_и_график_198.py"
@@ -101,34 +89,19 @@
       "code": "c13_title_2_windows_window_starts_windows_wi.py"
     },
     {
-      "code": "c13_title_2_windows_window_starts_windows_wi__part2.py"
-    },
-    {
       "code": "c14_title_2_windows_stitch_scores_fixed_wind.py"
-    },
-    {
-      "code": "c14_title_2_windows_stitch_scores_fixed_wind__part2.py"
     },
     {
       "code": "c15_title_2_metrics__point_metrics__pa_metri.py"
     },
     {
-      "code": "c15_title_2_metrics__point_metrics__pa_metri__part2.py"
-    },
-    {
       "code": "c16_title_2_moment_model_momentmodelcache_mo.py"
-    },
-    {
-      "code": "c16_title_2_moment_model_momentmodelcache_mo__part2.py"
     },
     {
       "code": "c17_title_2_moment_model_finetune_head.py"
     },
     {
       "code": "c18_title_2_protocol_checkpoint_ensure_out_f.py"
-    },
-    {
-      "code": "c18_title_2_protocol_checkpoint_ensure_out_f__part2.py"
     },
     {
       "code": "c19_title_2_контрольная_точка.py"
@@ -147,9 +120,6 @@
     },
     {
       "code": "c30_title_s3_бейзлайны_функции.py"
-    },
-    {
-      "code": "c30_title_s3_бейзлайны_функции__part2.py"
     },
     {
       "code": "c31_title_s3_бейзлайны_расчёт.py"
@@ -200,16 +170,10 @@
       "code": "c60_title_s6_статистика_панели.py"
     },
     {
-      "code": "c60_title_s6_статистика_панели__part2.py"
-    },
-    {
       "code": "c60_title_s6_статистика_панели__part3.py"
     },
     {
       "code": "c61_title_s6_вспомогательные_ряд_198.py"
-    },
-    {
-      "code": "c61_title_s6_вспомогательные_ряд_198__part2.py"
     },
     {
       "code": "c62_title_s6_панель_расчёт.py"
@@ -230,16 +194,10 @@
       "code": "c70_title_s7_сетка_скор_порог.py"
     },
     {
-      "code": "c70_title_s7_сетка_скор_порог__part2.py"
-    },
-    {
       "markdown": "md_s7_aux"
     },
     {
       "code": "c71_title_s7_aux_общие_функции.py"
-    },
-    {
-      "code": "c71_title_s7_aux_общие_функции__part2.py"
     },
     {
       "code": "c72_title_s7_aux_подготовка.py"
@@ -275,5 +233,5 @@
       "markdown": "s8_conclusions"
     }
   ],
-  "code_cell_count": 61
+  "code_cell_count": 47
 }

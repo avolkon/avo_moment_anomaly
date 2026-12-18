@@ -156,7 +156,7 @@ def main() -> int:
                 "--extend-ignore="
                 "F821,F401,E402,F404,E401,F541,F841,"
                 "E203,E303,E304,E305,E302,E225,E701,E702,E231,E226,F811,"
-                "E501,W292",
+                "E501,W292,W391",
                 str(cell_py),
             ],
             capture_output=True,
