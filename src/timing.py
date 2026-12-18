@@ -10,6 +10,10 @@ import pandas as pd
 
 from src.config import RESULTS_DIR
 
+# Глобальный буфер _rows — один CSV на прогон; flush в конце стадий.
+# series_id в строке связывает узкие места с конкретным рядом панели.
+# perf_counter — монотонные секунды; не смешиваем с wall-clock логами.
+
 _rows: list[dict[str, Any]] = []
 _stage: str = ""
 _series_id: int | str | None = None
@@ -55,6 +59,7 @@ def flush_append(path=None) -> None:
     path = path or RESULTS_DIR / "full_run_timing_ops.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
     df_new = pd.DataFrame(_rows)
+    # Дозапись через concat — несколько стадий пишут в один timing без потерь.
     if path.exists():
         df_old = pd.read_csv(path)
         df = pd.concat([df_old, df_new], ignore_index=True)

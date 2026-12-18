@@ -7,6 +7,10 @@ from sklearn.metrics import auc, precision_recall_curve, roc_curve
 
 VUS_IMPLEMENTATION = "paparrizos_range_auc_local"
 
+# VUS оценивает ранжирование на скользящих окнах — устойчивее к сдвигу τ.
+# tsad предпочтителен; локальный fallback нужен для CI без тяжёлой зависимости.
+# Окна без обоих классов пропускаем — иначе AUC на константной метке врёт.
+
 
 def _sliding_range_auc(
     y_true: np.ndarray,
@@ -22,6 +26,7 @@ def _sliding_range_auc(
     if window <= 0 or n < window or y.sum() == 0:
         return float("nan")
     vals = []
+    # Шаг window//4 перекрывает окна — усреднение ближе к интегралу по позиции.
     for start in range(0, n - window + 1, max(1, window // 4)):
         yt = y[start : start + window]
         sc = s[start : start + window]
@@ -33,6 +38,7 @@ def _sliding_range_auc(
         else:
             prec, rec, _ = precision_recall_curve(yt, sc)
             vals.append(auc(rec, prec))
+    # nan при пустом vals — короткий ряд или нет валидных окон после фильтра.
     return float(np.mean(vals)) if vals else float("nan")
 
 
@@ -54,6 +60,7 @@ def vus_pr(
     y_true: np.ndarray, scores: np.ndarray, max_window: int | None = None
 ) -> float:
     """VUS-PR (range-AUC-PR), если tsad недоступен — локальный range-AUC."""
+    # try/import tsad — отсутствие пакета не роняет основной пайплайн.
     try:
         from tsad.vus.metrics import get_range_vus_pr
 

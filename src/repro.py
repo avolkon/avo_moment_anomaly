@@ -9,6 +9,10 @@ from typing import Any
 
 import numpy as np
 
+# Единый seed прогоняется через numpy/torch/momentfm — сверка с манифестом.
+# collect_versions в манифест: при расхождении версий метрики несопоставимы.
+# cudnn deterministic жертвует скоростью ради побитовой повторяемости GPU.
+
 
 def control_randomness(seed: int) -> None:
     """Фиксирует генераторы random, numpy и torch/cudnn.
@@ -18,6 +22,7 @@ def control_randomness(seed: int) -> None:
     Возвращает:
         None.
     """
+    # Сначала stdlib/numpy — torch и momentfm могут опираться на те же seed.
     random.seed(seed)
     np.random.seed(seed)
     try:
@@ -29,6 +34,7 @@ def control_randomness(seed: int) -> None:
         torch.backends.cudnn.benchmark = False
     except ImportError:
         pass
+    # moment_control донастраивает внутренние RNG momentfm, если пакет есть.
     try:
         from momentfm.utils.utils import control_randomness as moment_control
 
@@ -48,6 +54,7 @@ def collect_versions() -> dict[str, Any]:
         "python": platform.python_version(),
         "platform": platform.platform(),
     }
+    # None для отсутствующего пакета — явно, а не падение при сборе манифеста.
     for pkg in (
         "momentfm",
         "torch",
@@ -61,6 +68,7 @@ def collect_versions() -> dict[str, Any]:
             info[pkg] = importlib.metadata.version(pkg)
         except importlib.metadata.PackageNotFoundError:
             info[pkg] = None
+    # CUDA-поля только при torch: CPU-only прогон не должен ломать collect.
     try:
         import torch
 

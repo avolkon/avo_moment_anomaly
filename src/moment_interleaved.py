@@ -13,12 +13,17 @@ from src.windows import WindowDataset, stitch_window_predictions
 PATCH_LEN = 8
 N_PASSES = 4
 
+# 4-pass masking: каждый патч скрыт ровно в одном проходе — честный recon-SE.
+# Score точки берём только из прохода, где её патч замаскирован.
+# stitch в конце согласует перекрывающиеся окна WindowDataset с обычным ZS.
+
 
 def _patch_mask_tensor(
     batch: int, pass_id: int, n_patches: int, device
 ) -> torch.Tensor:
     """Маска патчей: 0 — скрытый патч в проходе pass_id."""
     m = torch.ones(batch, n_patches, device=device, dtype=torch.float32)
+    # Шахматное маскирование i % N_PASSES — полное покрытие патчей за цикл.
     for i in range(n_patches):
         if i % N_PASSES == pass_id:
             m[:, i] = 0.0
@@ -48,6 +53,7 @@ def interleaved_scores_part(
         device = next(model.parameters()).device.type
         device = "cuda" if device == "cuda" else "cpu"
 
+    # shuffle=False — порядок окон должен совпасть со stitch по индексам.
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False)
     score_windows: List[np.ndarray] = []
 
@@ -62,14 +68,17 @@ def interleaved_scores_part(
         n_patches = seq_len // PATCH_LEN
         merged = np.zeros((bsz, seq_len), dtype=np.float64)
         filled = np.zeros((bsz, seq_len), dtype=np.float64)
+        # filled<0.5 — точка ещё не получила SE из «своего» прохода.
 
         for pass_id in range(N_PASSES):
             pmask = _patch_mask_tensor(bsz, pass_id, n_patches, device)
             mask_pts = pmask.repeat_interleave(PATCH_LEN, dim=1)
+            # mask_pts в точках — API MOMENT ожидает маску длины seq_len.
             out = model(x_enc=x, input_mask=input_mask, mask=mask_pts.long())
             rec = out.reconstruction.detach().cpu().numpy()
             se = (x.detach().cpu().numpy() - rec) ** 2
             se = se[:, 0, :]
+            # Двойной цикл bi,t — явное правило выбора прохода для patch_idx.
             for bi in range(bsz):
                 for t in range(seq_len):
                     if (t // PATCH_LEN) % N_PASSES == pass_id and filled[

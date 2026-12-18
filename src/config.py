@@ -35,6 +35,13 @@ PANEL_SHORTEST_ID = 152
 
 BASELINE_ORDER = ["B0_zscore", "B1_moving_average", "B2_isolation_forest"]
 
+# Жёсткие границы 198 зафиксированы в протоколе — не подбираем по val.
+# panel_val_frac=0.2 для коротких UCR: единое правило разбиения панели.
+# stride_eval=512 на инференсе — реже окна, чем stride_fit при обучении.
+# config_sha256 — контроль целостности run_config между этапами и машинами.
+# MOMENT_COMMIT пинует веса; model_size влияет на VRAM и время finetune.
+# trial_run и run_budget_min — укороченный прогон без смены остальных полей.
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "seed": SEED,
     "seq_len": SEQ_LEN,
@@ -90,6 +97,7 @@ def verify_config_sha256(config: dict[str, Any]) -> str:
     Возвращает:
         Хэш при успехе.
     """
+    # Падение здесь — признак ручной правки JSON или рассинхрона артефактов.
     stored = config.get("config_sha256")
     computed = config_sha256(config)
     if stored != computed:
@@ -109,6 +117,7 @@ def save_config(config: dict[str, Any], path: Path | None = None) -> Path:
     Возвращает:
         Путь к сохранённому файлу.
     """
+    # Хэш считаем по каноническому JSON до записи — одна истина для verify.
     path = path or RESULTS_DIR / "run_config.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     out = dict(config)

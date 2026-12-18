@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import numpy as np
 
+# Событийные метрики: аномалия = связный сегмент, не отдельная точка.
+# FP-событие — предсказанный сегмент без пересечения с разметкой.
+# Дополняет point-F1: ловит «рваные» срабатывания внутри одной аномалии.
+
 
 def _connected_segments(mask: np.ndarray) -> list[tuple[int, int]]:
     """Список (start, end) включительно для связных True-сегментов."""
     mask = np.asarray(mask, dtype=bool)
+    # Линейный проход O(n): границы сегментов нужны для event-P/R.
     segs: list[tuple[int, int]] = []
     i = 0
     n = len(mask)
@@ -36,6 +41,7 @@ def event_precision_recall_f1(
     anomaly_events = _connected_segments(y)
     detected = 0
     for a0, a1 in anomaly_events:
+        # Одна точка ≥τ внутри сегмента — событие считаем обнаруженным.
         if np.any(pred[a0 : a1 + 1]):
             detected += 1
     n_events = len(anomaly_events)
@@ -44,6 +50,7 @@ def event_precision_recall_f1(
     pred_segs = _connected_segments(pred)
     fp = 0
     for p0, p1 in pred_segs:
+        # Pred-сегмент без истинной метки — отдельное ложное событие (FP).
         if not np.any(y[p0 : p1 + 1]):
             fp += 1
     tp_events = detected

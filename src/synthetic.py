@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import numpy as np
 
+# Синтетика только на копии val — тест UCR остаётся нетронутым для метрик.
+# Обращённый фрагмент ломает порядок — детектируемо без разметки UCR.
+
 
 def inject_reversed_anomaly(
     values: np.ndarray,
@@ -52,6 +55,7 @@ def values_with_synthetic_val(
     Возвращает:
         (values_syn, val_labels_syn) — метки только для val-части.
     """
+    # Подмена только val_slice: fit/test для scaler остаются оригинальными.
     val_x = values[val_slice].copy()
     val_y = np.zeros(len(val_x), dtype=np.int64)
     val_x_syn, val_y_syn = inject_reversed_anomaly(

@@ -14,6 +14,11 @@ from src.scores import score_from_recon, threshold_from_val
 SCORE_KINDS = ["se", "ae", "se_smooth64", "window_mse", "interleaved"]
 THRESHOLD_RULES = ["max", "q999", "q99", "mean3std"]
 
+# Раздел 7: сетка score×порог без подгонки под тестовую аномалию UCR.
+# interleaved опционален — 4-pass masking дороже обычного recon-score.
+# adj_best_f1 по kind кэшируем: правило порога на τ не меняет оптимум PA-F1.
+# Выбор пары на val с синтетикой — тот же принцип, что выбор BB.
+
 
 def build_score_variants(
     x: np.ndarray,
@@ -31,6 +36,7 @@ def build_score_variants(
     """
     from src.scores import window_mse_score
 
+    # Локальный import scores — избегаем циклического импорта на уровне модуля.
     out = {
         "se": score_from_recon(x, x_hat, kind="se"),
         "ae": score_from_recon(x, x_hat, kind="ae"),
@@ -56,6 +62,7 @@ def select_best_score_threshold_val(
     """
     best = ("se", "max")
     best_f1 = -1.0
+    # Перебор THRESHOLD_RULES на val_syn — тест в grid не участвует в τ.
     for kind, s in score_variants_val.items():
         for rule in THRESHOLD_RULES:
             tau = threshold_from_val(s, rule)
@@ -88,12 +95,14 @@ def grid_extended_rows(
     # Полный декартов продукт score×порог; adj_best_f1 кэшируется по kind.
     rows = []
     adj_cache: dict[str, float] = {}
+    # Пропуск kind без val_scores — нет смысла выводить τ из пустой колонки.
     for kind, rule in itertools.product(SCORE_KINDS, THRESHOLD_RULES):
         if kind not in val_scores_map:
             continue
         tau = threshold_from_val(val_scores_map[kind], rule)
         if kind not in adj_cache:
             adj_cache[kind] = float(adjbestf1(test_y, test_scores_map[kind]))
+        # evaluate_fn получает готовый adj — сетка не пересчитывает adjbestf1.
         m = evaluate_fn(test_y, test_scores_map[kind], tau, adj_cache[kind])
         rows.append(
             {

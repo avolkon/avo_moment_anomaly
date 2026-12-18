@@ -15,6 +15,18 @@ from src.metrics import evaluate_scores
 from src.scores import score_from_recon, threshold_from_val
 from src.synthetic import inject_reversed_anomaly
 
+# B0–B2 — дешёвые ориентиры перед MOMENT; выбор по val с синтетикой.
+# Синтетическая вставка даёт метки на val без утечки тестовой аномалии UCR.
+# AUC-PR на синтетике сопоставим между методами с разной шкалой score.
+# Отчёт bb_selection_val фиксирует таблицу выбора для аудита протокола.
+# При равном PR предпочитаем метод раньше в BASELINE_ORDER — детерминизм.
+# Порог tau всегда с val; тест оценивается только через evaluate_scores.
+# B2 дороже B0/B1: подокна и max-агрегация имитируют локальные отклонения.
+# IsolationForest на подокнах — согласованный бейзлайн с оконным MOMENT.
+# tie-break по порядку в BASELINE_ORDER избегает хаотичного выбора BB.
+# CSV bb_selection_val — артефакт воспроизводимости отчёта по разделу BB.
+# fit_slice для B0/B2: статистики и IF не должны видеть val/test.
+
 
 def score_b0_zscore(values: np.ndarray, fit_slice: slice) -> np.ndarray:
     """B0: |z-score| каждой точки относительно fit.
@@ -62,6 +74,8 @@ def score_b2_isolation_forest(
         Score на всём ряде (выше — аномальнее).
     """
     # Подокна fit обучают Isolation Forest; на инференсе — max score.
+    # stride на fit сжимает число окон — ускорение без смены семантики IF.
+    # score_samples отрицательный: инвертируем, чтобы выше = аномальнее.
     fit_vals = values[fit_slice]
     subs = []
     for start in range(0, len(fit_vals) - sub_len + 1, stride):
@@ -76,6 +90,7 @@ def score_b2_isolation_forest(
     starts = list(range(0, max(1, length - sub_len + 1), infer_stride))
     if not starts:
         return point_scores
+    # Хвостовое окно — иначе правый край ряда не получит score от IF.
     if starts[-1] != length - sub_len and length >= sub_len:
         starts.append(length - sub_len)
     batch_starts = []
@@ -84,6 +99,7 @@ def score_b2_isolation_forest(
         batch_starts.append(start)
         batch_X.append(values[start : start + sub_len])
     X = np.asarray(batch_X, dtype=np.float64)
+    # Батчи score_samples ограничивают пик RAM на длинных рядах панели.
     chunk = 2048
     for i in range(0, len(X), chunk):
         raw = -clf.score_samples(X[i : i + chunk])
@@ -115,6 +131,7 @@ def compute_baseline_scores(
     Возвращает:
         Массив score.
     """
+    # Диспетчеризация по имени — единая точка для пайплайна и отчётов.
     if method == "B0_zscore":
         return score_b0_zscore(values, fit_slice)
     if method == "B1_moving_average":
@@ -137,6 +154,7 @@ def bb_selection_val_rows(
     val_x_syn, val_y_syn = inject_reversed_anomaly(val_x, val_y, seed=seed)
     values_syn = values.copy()
     values_syn[val_slice] = val_x_syn
+    # Полный ряд со вставкой: score бейзлайна на val той же длины, что в тесте.
 
     best_method = BASELINE_ORDER[0]
     best_pr = -1.0
@@ -146,6 +164,7 @@ def bb_selection_val_rows(
         syn_scores = full_scores[val_slice]
         pr = float(average_precision_score(val_y_syn, syn_scores))
         report_rows.append({"method": method, "auc_pr_val_synthetic": pr})
+        # ε и узкое окно равенства + порядок BASELINE_ORDER — без рулетки.
         if pr > best_pr + 1e-5 or (
             abs(pr - best_pr) < 0.01
             and BASELINE_ORDER.index(method)
@@ -162,6 +181,7 @@ def write_bb_selection_val_report(
     results_dir: Path | None = None,
 ) -> Path:
     """Сохраняет таблицу выбора BB на val с синтетической аномалией."""
+    # selected_bb=1 в CSV — явная метка победителя для ноутбука и diff.
     results_dir = results_dir or RESULTS_DIR
     results_dir.mkdir(parents=True, exist_ok=True)
     rows = []
@@ -183,6 +203,7 @@ def record_bb_selection_val(
     results_dir: Path | None = None,
 ) -> Path:
     """Пишет bb_selection_val.csv для активного BB (конфиг или авто-выбор)."""
+    # Пересчитываем строки, но selected_bb = active_bb из run_config.
     _, rows = bb_selection_val_rows(values, val_slice, fit_slice, seed=seed)
     return write_bb_selection_val_report(
         rows, active_bb, results_dir=results_dir
@@ -197,6 +218,7 @@ def select_best_baseline(
     seed: int = SEED,
 ) -> str:
     """Выбирает BB по AUC-PR на val с синтетической аномалией."""
+    # Автовыбор всегда пишет отчёт — иначе теряется след решения BB.
     best_method, rows = bb_selection_val_rows(
         values, val_slice, fit_slice, seed=seed
     )
@@ -224,9 +246,11 @@ def evaluate_baseline_on_test(
     Возвращает:
         Словарь метрик evaluate_scores плюс method.
     """
+    # tau только с val_scores — тестовая аномалия UCR не участвует в пороге.
     scores = compute_baseline_scores(method, values, splits["fit"])
     val_s = scores[splits["val"]]
     tau = threshold_from_val(val_s, threshold_rule)
+    # test_s и test_y — единый вызов evaluate_scores для сводных CSV/ноутбука.
     test_s = scores[splits["test"]]
     test_y = labels[splits["test"]]
     m = evaluate_scores(

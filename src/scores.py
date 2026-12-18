@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import numpy as np
 
+# Пороги только по val_scores — иначе утечка меток тестовой аномалии UCR.
+# smooth>1 сглаживает шум recon без смены правила выбора τ на validation.
+
 
 def score_from_recon(
     x: np.ndarray,
@@ -70,6 +73,7 @@ def window_mse_score(
     Возвращает:
         Score на каждой точке.
     """
+    # Оконный MSE размазывает локальный всплеск ошибки на соседние точки.
     se = (x - x_hat) ** 2
     kernel = np.ones(win, dtype=np.float64) / win
     return np.convolve(se, kernel, mode="same").astype(np.float64)

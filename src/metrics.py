@@ -1,5 +1,9 @@
 """Метрики детекции аномалий и самопроверка."""
 
+# Набор метрик един для бейзлайнов, ZS/FT MOMENT и extended-таблиц.
+# tau всегда с validation; adj_best_f1 может прийти из сетки раздела 7.
+# PA-метрики отдельно от point-F1 — иначе смешиваем разные определения.
+
 from __future__ import annotations
 
 from typing import Any
@@ -22,8 +26,13 @@ try:
     )
 except ImportError:
 
+    # Нет momentfm — копируем PA/adjbestf1 локально, чтобы CI не ломался.
+    # Порог adjbestf1 ищем только по train-free score на тесте (как в MOMENT).
+    # Самопроверка metrics_self_check ловит регрессию fallback-реализации.
+
     def _f1_score_pa(predict, actual):
         """F1 с бинарными предсказаниями после point-adjustment (fallback)."""
+        # Микро-F1 по точкам после PA — согласовано с adjbestf1 в momentfm.
         tp = np.sum(predict * actual)
         fp = np.sum(predict * (1 - actual))
         fn = np.sum((1 - predict) * actual)
@@ -45,6 +54,7 @@ except ImportError:
         actual = label > 0.1
         anomaly_state = False
         for i in range(len(score)):
+            # Вход в аномалию: дотягиваем pred назад до начала сегмента метки.
             if actual[i] and predict[i] and not anomaly_state:
                 anomaly_state = True
                 for j in range(i, 0, -1):
@@ -54,12 +64,14 @@ except ImportError:
                         predict[j] = True
             elif not actual[i]:
                 anomaly_state = False
+            # Внутри размеченной аномалии все точки pred=True — правило PA.
             if anomaly_state:
                 predict[i] = True
         return predict
 
     def adjbestf1(y_true, y_scores, n_splits=100):
         """Локальная копия adjusted best F1 (fallback без momentfm)."""
+        # Равномерная сетка τ по диапазону score — как в reference adjbestf1.
         thresholds = np.linspace(y_scores.min(), y_scores.max(), n_splits)
         best = 0.0
         for threshold in thresholds:
@@ -131,6 +143,7 @@ def evaluate_scores(
     s = np.asarray(s).astype(np.float64)
 
     # Пороговая бинаризация и adjbestf1 (или значение из сетки)
+    # timed на adjbestf1 — узкое место extended/grid на длинных тестах.
     pred = (s >= tau).astype(np.int64)
     if adj_best_f1_value is not None:
         adj = float(adj_best_f1_value)
@@ -144,6 +157,7 @@ def evaluate_scores(
     }
 
     # Кривые ранжирования и UCR-hit по пику score
+    # Один класс в y — AUC не определён; nan явно сигналит в сводных таблицах.
     if len(np.unique(y)) > 1:
         out["auc_roc"] = float(roc_auc_score(y, s))
         out["auc_pr"] = float(average_precision_score(y, s))
@@ -154,6 +168,7 @@ def evaluate_scores(
     out.update(_pa_metrics(y, s, tau))
 
     if anomaly_global is not None and test_start is not None:
+        # ucr_hit: пик score в окне ±100 вокруг размеченной аномалии UCR.
         a0, a1 = anomaly_global
         loc_start = a0 - test_start
         loc_end = a1 - test_start

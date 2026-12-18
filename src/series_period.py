@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import numpy as np
 
+# Период по ACF на fit — гиперпараметр визуализации, не подбираем по val/test.
+# acf_argmax_band в run_config фиксирует полосу lag для сравнимости прогонов.
+
 
 def estimate_period_acf(
     x: np.ndarray,
@@ -24,12 +27,14 @@ def estimate_period_acf(
     var = np.dot(x, x) / max(n, 1)
     if var < 1e-12:
         return min_lag
+    # Плоский ряд: max_lag бессмысленен — возвращаем нижнюю границу полосы.
     best_lag = min_lag
     best_acf = -1.0
     for lag in range(min_lag, max_lag + 1):
         denom = var * (n - lag)
         if denom <= 0.0:
             continue
+        # ACF через dot — корреляция при уже центрированном ряде x.
         acf = np.dot(x[:-lag], x[lag:]) / denom
         if acf > best_acf:
             best_acf = acf
