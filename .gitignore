@@ -29,3 +29,7 @@ results/dry_run/
 Thumbs.db
 desktop.ini
 data_ucr/
+
+data_ucr_test/
+pm_run/
+
