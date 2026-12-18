@@ -101,6 +101,16 @@ def main() -> int:
         print("FAIL: check_docs.py")
         return rc.returncode
 
+    density = ROOT / "scripts" / "comment_density.py"
+    rc = subprocess.run(
+        [sys.executable, str(density)],
+        cwd=ROOT,
+        check=False,
+    )
+    if rc.returncode != 0:
+        print("FAIL: comment_density.py")
+        return rc.returncode
+
     n_cells = len(nb["cells"])
     print("OK: notebook validate, cells:", n_cells, "code:", len(code_cells))
     return 0

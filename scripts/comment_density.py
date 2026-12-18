@@ -5,6 +5,7 @@
 import ast, glob, io, sys, tokenize
 
 def code_lines(src):
+    """Возвращает AST и множества номеров строк с кодом и комментариями."""
     # Разбор AST + tokenize: множества номеров строк кода и комментариев.
     t = ast.parse(src); doc = set()
     for n in ast.walk(t):
