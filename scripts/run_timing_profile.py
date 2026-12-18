@@ -13,7 +13,12 @@ sys.path.insert(0, str(_ROOT))
 from src.config import RESULTS_DIR, STRIDE_EVAL, STRIDE_FIT
 from src.extended_compare import build_score_variants, grid_extended_rows
 from src.metrics import evaluate_scores
-from src.moment_model import FTConfig, MomentModelCache, finetune_head, reconstruct_part
+from src.moment_model import (
+    FTConfig,
+    MomentModelCache,
+    finetune_head,
+    reconstruct_part,
+)
 from src.pipeline_main import prepare_series_context
 from src.repro import control_randomness
 from src.scores import threshold_from_val
@@ -21,7 +26,9 @@ from src.timing import flush_append, reset, set_context, timed
 from src.windows import WindowDataset
 
 
-def profile_series(uid: int, main: bool, epochs: int, device: str = "cpu") -> None:
+def profile_series(
+    uid: int, main: bool, epochs: int, device: str = "cpu"
+) -> None:
     """Профилирует ключевые операции одного ряда."""
     set_context(f"profile_{uid}", uid)
 
@@ -34,6 +41,7 @@ def profile_series(uid: int, main: bool, epochs: int, device: str = "cpu") -> No
         ctx["series"],
     )
 
+    # Окна val/test/fit для инференса и finetune.
     vds = WindowDataset(values, labels, splits["val"], STRIDE_EVAL)
     tds = WindowDataset(values, labels, splits["test"], STRIDE_EVAL)
     test_y = labels[splits["test"]]
@@ -49,6 +57,7 @@ def profile_series(uid: int, main: bool, epochs: int, device: str = "cpu") -> No
     with timed("infer_test", n_windows=len(tds)):
         test_r = reconstruct_part(model_zs, tds, 32, device=device)
 
+    # Порог val-max и метрики на test (MSE как score).
     tau = threshold_from_val((values[splits["val"]] - val_r) ** 2, "max")
     test_scores = (values[splits["test"]] - test_r) ** 2
     with timed("metric_evaluate_scores_full", n_test_points=len(test_y)):
@@ -59,7 +68,12 @@ def profile_series(uid: int, main: bool, epochs: int, device: str = "cpu") -> No
     # Fine-tune головы и сетка extended для оценки времени section7.
     with timed("moment_reset_for_finetune"):
         model_ft = cache.reset_for_finetune()
-    with timed("finetune_head", max_epochs=epochs, n_fit_windows=len(train_ds)):
+    # Замер одной серии эпох finetune на fit+val.
+    with timed(
+        "finetune_head",
+        max_epochs=epochs,
+        n_fit_windows=len(train_ds),
+    ):
         finetune_head(
             model_ft,
             train_ds,
@@ -70,6 +84,7 @@ def profile_series(uid: int, main: bool, epochs: int, device: str = "cpu") -> No
             device=device,
         )
 
+    # Локальная обёртка метрик для grid_extended_rows.
     def eval_fn(y, s, tau, adj_best_f1_value=None):
         """Обёртка evaluate_scores с глобальной аномалией ряда."""
         return evaluate_scores(
@@ -81,6 +96,7 @@ def profile_series(uid: int, main: bool, epochs: int, device: str = "cpu") -> No
             adj_best_f1_value=adj_best_f1_value,
         )
 
+    # Сетка score×порог (ZS) как в разделе 7.
     with timed("section7_grid_extended", n_test_points=len(test_y)):
         grid_extended_rows(
             "ZS",
@@ -93,6 +109,7 @@ def profile_series(uid: int, main: bool, epochs: int, device: str = "cpu") -> No
 
 def main() -> int:
     """Профилирует 198 и 182, пишет timing_profile_summary.csv."""
+    # Подготовка results/ и таймера wall-clock.
     control_randomness(42)
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     reset(clear=True)

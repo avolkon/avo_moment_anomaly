@@ -76,7 +76,9 @@ def config_sha256(config: dict[str, Any]) -> str:
     Возвращает:
         Шестнадцатеричный хэш sha256.
     """
-    payload = json.dumps(config_for_hash(config), sort_keys=True, ensure_ascii=False)
+    payload = json.dumps(
+        config_for_hash(config), sort_keys=True, ensure_ascii=False
+    )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -92,7 +94,8 @@ def verify_config_sha256(config: dict[str, Any]) -> str:
     computed = config_sha256(config)
     if stored != computed:
         raise ValueError(
-            f"config_sha256 не совпадает: в файле {stored}, пересчёт {computed}"
+            f"config_sha256 не совпадает: в файле {stored}, "
+            f"пересчёт {computed}"
         )
     return stored
 

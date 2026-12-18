@@ -23,12 +23,14 @@ def inject_reversed_anomaly(
     """
     values = values.copy()
     labels = labels.copy()
+    # Позиция вставки фиксируем seed, чтобы BB и раздел 7 были воспроизводимы.
     rng = np.random.default_rng(seed)
     length = len(values)
     if fragment_len >= length:
         raise ValueError("fragment_len должен быть меньше длины ряда")
     pos = int(rng.integers(0, length - fragment_len))
     fragment = values[pos : pos + fragment_len]
+    # Обращённый фрагмент — синтетическая аномалия только на val-копии.
     values[pos : pos + fragment_len] = fragment[::-1]
     labels[pos : pos + fragment_len] = 1
     return values, labels

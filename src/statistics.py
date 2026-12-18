@@ -9,7 +9,6 @@ import pandas as pd
 from scipy.stats import wilcoxon
 from sklearn.metrics import average_precision_score, roc_auc_score
 
-from src.metrics import evaluate_scores
 from src.windows import WindowDataset, test_window_owner_indices
 
 
@@ -19,6 +18,7 @@ def holm_correction(p_values: list[float], alpha: float = 0.05) -> list[float]:
     order = np.argsort(p_values)
     sorted_p = np.array(p_values)[order]
     corrected = np.zeros(m, dtype=np.float64)
+    # Шаг Холма: p_i * (m - i + 1), с монотонностью по возрастанию i.
     for i, p in enumerate(sorted_p):
         corrected[i] = min(1.0, p * (m - i))
     for i in range(1, m):
@@ -50,7 +50,7 @@ def bootstrap_mean_delta(
 
 
 def _ci_excludes_zero(ci_low: float, ci_high: float) -> bool:
-    """True, если 95% ДИ не пересекает ноль (односторонняя значимость дельты)."""
+    """True, если 95% ДИ не пересекает ноль (значимость дельты)."""
     return (ci_low > 0) or (ci_high < 0)
 
 
@@ -73,7 +73,9 @@ def _paired_row(
         p = float("nan")
     boot = bootstrap_mean_delta(delta, seed=seed)
     raw_sig = bool(
-        not np.isnan(p) and p < alpha and _ci_excludes_zero(boot["ci_low"], boot["ci_high"])
+        not np.isnan(p)
+        and p < alpha
+        and _ci_excludes_zero(boot["ci_low"], boot["ci_high"])
     )
     row: dict[str, Any] = {
         "level": level,
@@ -91,7 +93,8 @@ def _paired_row(
     }
     if role == "primary" and holm_p is not None:
         row["significant_005"] = bool(
-            holm_p < alpha and _ci_excludes_zero(boot["ci_low"], boot["ci_high"])
+            holm_p < alpha
+            and _ci_excludes_zero(boot["ci_low"], boot["ci_high"])
         )
     else:
         row["significant_005"] = np.nan
@@ -125,12 +128,16 @@ def panel_paired_tests(
     raw_p = []
     # Парные дельты по series_id для каждого сравнения
     for comp_name, method_hi, method_lo in comparisons:
-        pivot = df_panel.pivot(index="series_id", columns="method", values=metric)
+        pivot = df_panel.pivot(
+            index="series_id", columns="method", values=metric
+        )
         if method_lo is None:
             method_lo = bb_method or "B1_moving_average"
         delta = pivot[method_hi].values - pivot[method_lo].values
         try:
-            res = wilcoxon(delta, alternative="two-sided", zero_method="wilcox")
+            res = wilcoxon(
+                delta, alternative="two-sided", zero_method="wilcox"
+            )
             p = float(res.pvalue)
         except ValueError:
             p = float("nan")
@@ -140,7 +147,9 @@ def panel_paired_tests(
 
     # Поправка Холма только для primary-семейства
     if apply_holm and role == "primary":
-        holm_p = holm_correction([p if not np.isnan(p) else 1.0 for p in raw_p], alpha)
+        holm_p = holm_correction(
+            [p if not np.isnan(p) else 1.0 for p in raw_p], alpha
+        )
     else:
         holm_p = [None] * len(primary_rows)
     rows = []
@@ -172,7 +181,9 @@ def panel_per_series_deltas(
         ("FT_vs_ZS", "MOMENT_large_head_ft", "MOMENT_large_zero_shot"),
         ("FT_vs_BB", "MOMENT_large_head_ft", bb_method),
     ):
-        pivot = df_panel.pivot(index="series_id", columns="method", values=metric)
+        pivot = df_panel.pivot(
+            index="series_id", columns="method", values=metric
+        )
         for sid in pivot.index:
             rows.append(
                 {
@@ -203,7 +214,9 @@ def panel_leave_one_out(
             ("FT_vs_ZS", "MOMENT_large_head_ft", "MOMENT_large_zero_shot"),
             ("FT_vs_BB", "MOMENT_large_head_ft", bb_method),
         ):
-            pivot = sub.pivot(index="series_id", columns="method", values=metric)
+            pivot = sub.pivot(
+                index="series_id", columns="method", values=metric
+            )
             delta = pivot[hi].values - pivot[lo].values
             row = _paired_row(
                 "panel_8_loo",
@@ -266,7 +279,11 @@ def paired_window_bootstrap(
     # Стратифицированная ресемплировка окон с аномалиями и без
     deltas = []
     for _ in range(n_boot):
-        ba = rng.choice(anom_idx, size=len(anom_idx), replace=True) if len(anom_idx) else np.array([], dtype=int)
+        ba = (
+            rng.choice(anom_idx, size=len(anom_idx), replace=True)
+            if len(anom_idx)
+            else np.array([], dtype=int)
+        )
         bn = rng.choice(norm_idx, size=len(norm_idx), replace=True)
         sel = np.concatenate([ba, bn])
         ma, mb = metric_from_windows(sel)
@@ -326,8 +343,14 @@ def series_198_auxiliary_rows(
         ("FT_vs_BB", test_scores_ft, test_scores_bb),
     ):
         for metric_name, fn in (("auc_pr", ap), ("auc_roc", roc)):
-            boot = paired_window_bootstrap(test_y, sa, sb, owners, fn, seed=seed)
-            p_report = boot["p_value_bound"] if boot["p_boot"] == 0.0 else boot["p_boot"]
+            boot = paired_window_bootstrap(
+                test_y, sa, sb, owners, fn, seed=seed
+            )
+            p_report = (
+                boot["p_value_bound"]
+                if boot["p_boot"] == 0.0
+                else boot["p_boot"]
+            )
             rows.append(
                 {
                     "level": "series_198",

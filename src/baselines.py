@@ -29,7 +29,9 @@ def score_b0_zscore(values: np.ndarray, fit_slice: slice) -> np.ndarray:
     return np.abs(values).astype(np.float64)
 
 
-def score_b1_moving_average(values: np.ndarray, window: int = 25) -> np.ndarray:
+def score_b1_moving_average(
+    values: np.ndarray, window: int = 25
+) -> np.ndarray:
     """B1: квадрат ошибки центрированного скользящего среднего.
 
     Параметры:
@@ -49,7 +51,7 @@ def score_b2_isolation_forest(
     sub_len: int = 64,
     stride: int = 4,
 ) -> np.ndarray:
-    """B2: Isolation Forest на подокнах; score точки — max по покрывающим окнам.
+    """B2: Isolation Forest на подокнах; score точки — max по окнам.
 
     Параметры:
         values: ряд длины L.
@@ -59,7 +61,7 @@ def score_b2_isolation_forest(
     Возвращает:
         Score на всём ряде (выше — аномальнее).
     """
-    # Подокна fit-среза обучают Isolation Forest; на инференсе — max score по окнам.
+    # Подокна fit обучают Isolation Forest; на инференсе — max score.
     fit_vals = values[fit_slice]
     subs = []
     for start in range(0, len(fit_vals) - sub_len + 1, stride):
@@ -160,8 +162,6 @@ def write_bb_selection_val_report(
     results_dir: Path | None = None,
 ) -> Path:
     """Сохраняет таблицу выбора BB на val с синтетической аномалией."""
-    from pathlib import Path
-
     results_dir = results_dir or RESULTS_DIR
     results_dir.mkdir(parents=True, exist_ok=True)
     rows = []
@@ -184,7 +184,9 @@ def record_bb_selection_val(
 ) -> Path:
     """Пишет bb_selection_val.csv для активного BB (конфиг или авто-выбор)."""
     _, rows = bb_selection_val_rows(values, val_slice, fit_slice, seed=seed)
-    return write_bb_selection_val_report(rows, active_bb, results_dir=results_dir)
+    return write_bb_selection_val_report(
+        rows, active_bb, results_dir=results_dir
+    )
 
 
 def select_best_baseline(
@@ -195,7 +197,9 @@ def select_best_baseline(
     seed: int = SEED,
 ) -> str:
     """Выбирает BB по AUC-PR на val с синтетической аномалией."""
-    best_method, rows = bb_selection_val_rows(values, val_slice, fit_slice, seed=seed)
+    best_method, rows = bb_selection_val_rows(
+        values, val_slice, fit_slice, seed=seed
+    )
     write_bb_selection_val_report(rows, best_method)
     return best_method
 

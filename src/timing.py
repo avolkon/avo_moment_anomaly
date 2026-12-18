@@ -36,6 +36,7 @@ def timed(operation: str, **extra: Any) -> Iterator[None]:
     try:
         yield
     finally:
+        # Одна строка на операцию: stage/series_id задаются через set_context.
         _rows.append(
             {
                 "stage": _stage,

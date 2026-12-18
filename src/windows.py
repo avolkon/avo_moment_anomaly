@@ -8,10 +8,14 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-from src.config import SEQ_LEN, STRIDE_EVAL, STRIDE_FIT
+from src.config import SEQ_LEN
 
 
-def window_starts(length: int, stride: int, seq_len: int = SEQ_LEN) -> np.ndarray:
+def window_starts(
+    length: int,
+    stride: int,
+    seq_len: int = SEQ_LEN,
+) -> np.ndarray:
     """Возвращает индексы начала окон с выравниванием последнего окна по концу.
 
     Параметры:
@@ -26,8 +30,10 @@ def window_starts(length: int, stride: int, seq_len: int = SEQ_LEN) -> np.ndarra
     if length <= seq_len:
         return np.array([0], dtype=np.int64)
 
+    # Регулярная сетка стартов с шагом stride внутри [0, length - seq_len].
     starts = list(range(0, length - seq_len + 1, stride))
     last_start = length - seq_len
+    # Хвост: последнее окно выравниваем по концу части, иначе конец не покрыт.
     if not starts or starts[-1] != last_start:
         starts.append(last_start)
     return np.asarray(starts, dtype=np.int64)
@@ -36,8 +42,8 @@ def window_starts(length: int, stride: int, seq_len: int = SEQ_LEN) -> np.ndarra
 class WindowDataset(Dataset):
     """Нарезает часть ряда на окна совместимые с MOMENT.
 
-    __getitem__ возвращает x [1, 512], input_mask [512], labels [1, 512], start.
-  """
+    __getitem__: x [1, 512], input_mask [512], labels [1, 512], start.
+    """
 
     def __init__(
         self,
@@ -58,6 +64,7 @@ class WindowDataset(Dataset):
         """
         self.seq_len = seq_len
         self.part_start = part_slice.start or 0
+        # Локальная копия части ряда и меток без утечки из других сплитов.
         part = values[part_slice]
         part_labels = labels[part_slice]
         self.length_part = len(part)
@@ -70,21 +77,22 @@ class WindowDataset(Dataset):
         return len(self.starts)
 
     def __getitem__(
-        self, idx: int
+        self,
+        idx: int,
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, int]:
         """Возвращает одно окно и индекс начала в локальных координатах части.
 
         Параметры:
             idx: индекс окна.
         Возвращает:
-            x, input_mask, labels, start (глобальный индекс начала окна в ряду).
+            x, input_mask, labels, start (глоб. индекс начала окна).
         """
-        # Дополнение нулями слева и mask=0 на pad, если сегмент короче seq_len.
         start_local = int(self.starts[idx])
         end_local = start_local + self.seq_len
         seg = self._values[start_local:end_local]
         seg_lab = self._labels[start_local:end_local]
 
+        # Padding слева: короткий хвост; mask=0 на pad.
         if len(seg) < self.seq_len:
             pad = self.seq_len - len(seg)
             seg = np.pad(seg, (pad, 0), mode="constant")
@@ -101,10 +109,14 @@ class WindowDataset(Dataset):
         return x, input_mask, lab, global_start
 
 
-def stitch_window_predictions(windows: np.ndarray, length: int, seq_len: int = SEQ_LEN) -> np.ndarray:
-    """Склеивает предсказания окон при stride=seq_len (хвост последнего окна, без усреднения).
+def stitch_window_predictions(
+    windows: np.ndarray,
+    length: int,
+    seq_len: int = SEQ_LEN,
+) -> np.ndarray:
+    """Склеивает предсказания окон при stride=seq_len.
 
-    Берёт первые length//seq_len блоков по seq_len и хвост длиной n_unique
+    Берёт первые length//seq_len блоков по seq_len и хвост n_unique
     из последнего окна (перекрытия не усредняются).
 
     Параметры:
@@ -114,10 +126,10 @@ def stitch_window_predictions(windows: np.ndarray, length: int, seq_len: int = S
     Возвращает:
         Ряд длины length.
     """
-    # Префикс полными блоками seq_len и хвост n_unique из последнего окна.
     if windows.size == 0:
         return np.zeros(length, dtype=np.float64)
     flat = np.asarray(windows, dtype=np.float64).reshape(-1)
+    # Хвост n_unique из конца последнего окна (stride=seq_len).
     n_unique = seq_len - flat.shape[0] + length
     prefix_len = seq_len * (length // seq_len)
     if prefix_len >= length or n_unique <= 0:
@@ -158,6 +170,7 @@ def stitch_scores(
     cnt = np.zeros(length, dtype=np.float64)
     seq_len = per_window.shape[1]
 
+    # Накопление score по окнам; в перекрытиях делим acc на cnt.
     for i, start in enumerate(starts):
         s = int(start)
         e = min(s + seq_len, length)
@@ -214,6 +227,7 @@ def test_window_owner_indices(
     """
     owners = np.full(length, -1, dtype=np.int64)
     seq_len = dataset.seq_len
+    # Первое окно, покрывающее t, — владелец для bootstrap по окнам.
     for win_idx, start in enumerate(dataset.starts):
         s = int(start)
         e = min(s + seq_len, length)

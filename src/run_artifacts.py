@@ -22,7 +22,7 @@ def clear_results_dir(
     results_dir: Path | None = None,
     preserve: frozenset[str] | None = None,
 ) -> None:
-    """Удаляет артефакты прошлых прогонов; сохраняет run_config.json и .gitkeep."""
+    """Удаляет артефакты прогонов; сохраняет run_config.json и .gitkeep."""
     # Обход results/: файлы и подкаталоги, кроме имён из preserve.
     results_dir = results_dir or RESULTS_DIR
     preserve = preserve or frozenset(
@@ -93,7 +93,9 @@ def write_run_manifest(
         "files": list_result_files(results_dir),
     }
     path = results_dir / "run_manifest.json"
-    path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    path.write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     return path
 
 
@@ -115,9 +117,11 @@ def read_budget_estimate_seconds(results_dir: Path | None = None) -> float:
     return 0.0
 
 
-def ensure_run_budget_summary_estimate(results_dir: Path | None = None) -> None:
-    """Записывает оценку времени из CSV в run_budget_summary.json (до факта прогона)."""
-    # estimate из run_budget_estimate.csv и запас run_budget_min с коэффициентом 1.3.
+def ensure_run_budget_summary_estimate(
+    results_dir: Path | None = None,
+) -> None:
+    """Оценка времени из CSV в run_budget_summary.json (до прогона)."""
+    # estimate из CSV и запас run_budget_min с коэффициентом 1.3.
     results_dir = results_dir or RESULTS_DIR
     estimate_seconds = read_budget_estimate_seconds(results_dir)
     if estimate_seconds <= 0:
@@ -135,7 +139,9 @@ def ensure_run_budget_summary_estimate(results_dir: Path | None = None) -> None:
     summary["run_budget_min"] = summary.get("run_budget_min", run_budget_min)
     summary["total_seconds"] = estimate_seconds
     summary["total_minutes"] = estimate_minutes
-    summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+    summary_path.write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
 
 
 def update_run_budget_summary_actual(
@@ -155,7 +161,11 @@ def update_run_budget_summary_actual(
     summary["actual_minutes"] = actual_seconds / 60.0
     summary["run_start_utc"] = run_start_utc
     summary["run_end_utc"] = run_end_utc
-    est = estimate_seconds if estimate_seconds is not None else read_budget_estimate_seconds(results_dir)
+    est = (
+        estimate_seconds
+        if estimate_seconds is not None
+        else read_budget_estimate_seconds(results_dir)
+    )
     if est > 0:
         summary["estimate_seconds"] = float(est)
         summary["estimate_minutes"] = float(est) / 60.0
@@ -165,6 +175,9 @@ def update_run_budget_summary_actual(
         import math
 
         summary["run_budget_min"] = int(
-            math.ceil((summary.get("estimate_minutes", 0) or 0) * 1.3 / 5.0) * 5
+            math.ceil((summary.get("estimate_minutes", 0) or 0) * 1.3 / 5.0)
+            * 5
         )
-    summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+    summary_path.write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
+    )

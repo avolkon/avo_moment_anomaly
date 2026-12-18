@@ -16,7 +16,6 @@ from src.config import (
     MOMENT_MODEL_LARGE,
     MOMENT_MODEL_SMALL,
     SEED,
-    SEQ_LEN,
 )
 from src.scores import score_from_recon
 from src.timing import timed
@@ -24,16 +23,23 @@ from src.windows import WindowDataset, stitch_window_predictions
 
 
 class MomentModelCache:
-    """Две модели (ZS/FT) загружаются один раз; сброс весов через state_dict."""
+    """Две модели (ZS/FT) один раз; сброс весов через state_dict."""
 
     def __init__(self, model_size: str = "large", device: str | None = None):
         """Загружает пары ZS/FT и сохраняет снимок предобученных весов."""
         self.model_size = model_size
-        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.model_zs = load_moment_model(model_size, finetune=False, device=self.device)
-        self.model_ft = load_moment_model(model_size, finetune=True, device=self.device)
+        self.device = device or (
+            "cuda" if torch.cuda.is_available() else "cpu"
+        )
+        self.model_zs = load_moment_model(
+            model_size, finetune=False, device=self.device
+        )
+        self.model_ft = load_moment_model(
+            model_size, finetune=True, device=self.device
+        )
         self._pretrained_state = {
-            k: v.detach().cpu().clone() for k, v in self.model_zs.state_dict().items()
+            k: v.detach().cpu().clone()
+            for k, v in self.model_zs.state_dict().items()
         }
 
     def reset_zero_shot(self):
@@ -43,7 +49,7 @@ class MomentModelCache:
         return self.model_zs
 
     def reset_for_finetune(self):
-        """Сбрасывает FT-модель к предобученным весам перед обучением головы."""
+        """Сбрасывает FT-модель к предобученным весам перед головой."""
         self.model_ft.load_state_dict(self._pretrained_state)
         self.model_ft.train()
         return self.model_ft
@@ -114,7 +120,7 @@ def reconstruct_part(
         model: MOMENT в eval().
         dataset: WindowDataset части.
         batch_size: размер батча.
-        mask_mode: "none" или "interleaved4" (не реализован в минимальном пути).
+        mask_mode: "none" или "interleaved4" (не в минимальном пути).
         device: устройство.
     Возвращает:
         Реконструкция части ряда.
@@ -134,7 +140,9 @@ def reconstruct_part(
     recon_windows: List[np.ndarray] = []
 
     # Прогон батчей и сбор окон реконструкции
-    with timed("moment_infer_batches", n_windows=len(dataset), batch_size=batch_size):
+    with timed(
+        "moment_infer_batches", n_windows=len(dataset), batch_size=batch_size
+    ):
         for batch in loader:
             if len(batch) == 4:
                 x, input_mask, _, _ = batch
@@ -148,9 +156,15 @@ def reconstruct_part(
                 recon_windows.append(rec[i, 0, :])
 
     length = dataset.length_part
-    with timed("moment_stitch_windows", n_windows=len(recon_windows), length_part=length):
+    with timed(
+        "moment_stitch_windows",
+        n_windows=len(recon_windows),
+        length_part=length,
+    ):
         windows_arr = np.stack(recon_windows, axis=0)
-        return stitch_window_predictions(windows_arr, length, seq_len=dataset.seq_len)
+        return stitch_window_predictions(
+            windows_arr, length, seq_len=dataset.seq_len
+        )
 
 
 def moment_scores_for_splits(
@@ -181,8 +195,12 @@ def moment_scores_for_splits(
     test_ds = WindowDataset(values, labels, splits["test"], stride_eval)
 
     t0 = time.perf_counter()
-    val_recon = reconstruct_part(model, val_ds, batch_size=batch_size, device=device)
-    test_recon = reconstruct_part(model, test_ds, batch_size=batch_size, device=device)
+    val_recon = reconstruct_part(
+        model, val_ds, batch_size=batch_size, device=device
+    )
+    test_recon = reconstruct_part(
+        model, test_ds, batch_size=batch_size, device=device
+    )
     runtime = time.perf_counter() - t0
 
     val_x = values[splits["val"]]
@@ -274,7 +292,11 @@ def finetune_head(
     for epoch in range(cfg.max_epochs):
         model.train()
         train_losses = []
-        with timed("finetune_train_batch_loop", epoch=epoch + 1, n_fit_windows=len(train_ds)):
+        with timed(
+            "finetune_train_batch_loop",
+            epoch=epoch + 1,
+            n_fit_windows=len(train_ds),
+        ):
             for x, input_mask, _, _ in loader:
                 x = x.to(device).float()
                 input_mask = input_mask.to(device)
@@ -295,7 +317,9 @@ def finetune_head(
 
         # Валидация: полная реконструкция val без маски
         model.eval()
-        with timed("finetune_val_recon", epoch=epoch + 1, n_val_windows=len(val_ds)):
+        with timed(
+            "finetune_val_recon", epoch=epoch + 1, n_val_windows=len(val_ds)
+        ):
             with torch.no_grad():
                 val_recon = reconstruct_part(
                     model, val_ds, batch_size=cfg.batch_size, device=device
@@ -310,13 +334,19 @@ def finetune_head(
                 "val_mse": val_mse,
             }
         )
-        print(f"Эпоха {epoch + 1}: train_loss={train_mse:.6f} val_mse={val_mse:.6f}")
+        print(
+            f"Эпоха {epoch + 1}: train_loss={train_mse:.6f} "
+            f"val_mse={val_mse:.6f}"
+        )
 
         # Сохранение лучшего чекпоинта и счётчик patience
         if val_mse < best_val - 1e-8:
             best_val = val_mse
             best_epoch = epoch + 1
-            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+            best_state = {
+                k: v.detach().cpu().clone()
+                for k, v in model.state_dict().items()
+            }
             torch.save(best_state, ckpt_path)
             patience_left = cfg.patience
         else:

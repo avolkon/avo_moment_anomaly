@@ -20,7 +20,7 @@ from src.config import (
 from src.pipeline_main import prepare_series_context
 from src.windows import WindowDataset
 
-# Практический потолок одной сессии Colab для автоматических сокращений (минуты).
+# Потолок сессии Colab для автоматических сокращений (минуты).
 DEFAULT_SESSION_CEILING_MIN = 120
 
 PANEL_6_SERIES_IDS = [198, 199, 152, 167, 195, 209]
@@ -35,7 +35,9 @@ def _round_budget_minutes(minutes: float) -> int:
     return int(math.ceil(minutes / 5.0) * 5)
 
 
-def _window_counts(uid: int, main_series: bool = False) -> tuple[int, int, int]:
+def _window_counts(
+    uid: int, main_series: bool = False
+) -> tuple[int, int, int]:
     """Считает число окон val, test и fit для ряда.
 
     Параметры:
@@ -91,7 +93,7 @@ def extrapolate_from_trial(
 
     per_window_infer = t_inf_198 / max(n_win_inf_198, 1)
 
-    # Основной ряд 198 (отдельный прогон с MAX_EPOCHS_MAIN): ZS+FT инференс и обучение.
+    # Ряд 198 (MAX_EPOCHS_MAIN): ZS+FT инференс и обучение.
     main_infer = 2 * per_window_infer * n_win_inf_198
     main_ft = t_epoch * max_epochs_main * (n_fit_198 / max(n_fit_198, 1))
     # t_epoch измерен на n_fit_198 окон за 1 эпоху
@@ -115,7 +117,7 @@ def extrapolate_from_trial(
             }
         )
 
-    # Вторая загрузка весов для FT в пробном замере; в полном прогоне — больше загрузок.
+    # Вторая загрузка весов FT в пробе; в полном прогоне — больше.
     t_setup = t_load * 2.5
     baselines_s = 30.0
     total_s = (
@@ -162,8 +164,10 @@ def propose_run_config(
     panel_ids = list(PANEL_SERIES_IDS)
     reductions: list[str] = []
 
-    def _build(panel: list[int], ep_main: int, ep_panel: int) -> dict[str, Any]:
-        """Собирает словарь конфигурации с экстраполяцией времени для заданной панели."""
+    def _build(
+        panel: list[int], ep_main: int, ep_panel: int
+    ) -> dict[str, Any]:
+        """Конфиг с экстраполяцией времени для заданной панели."""
         # extrapolate_from_trial → RUN_BUDGET_MIN и STAGE_TIMEOUT_S.
         extra = extrapolate_from_trial(
             timing_df,
@@ -173,7 +177,13 @@ def propose_run_config(
             model_size,
         )
         budget_min = _round_budget_minutes(extra["total_minutes"] * 1.3)
-        stage_timeout_s = int(2 * max(extra["main_seconds"], extra["panel_seconds"] / max(len(panel), 1)))
+        stage_timeout_s = int(
+            2
+            * max(
+                extra["main_seconds"],
+                extra["panel_seconds"] / max(len(panel), 1),
+            )
+        )
         out = dict(cfg)
         out.update(
             {

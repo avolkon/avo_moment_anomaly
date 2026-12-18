@@ -1,4 +1,4 @@
-"""Справочная таблица контрольной точки и проверка согласованности .out / .txt."""
+"""Справочная таблица контрольной точки и согласованность .out / .txt."""
 
 from __future__ import annotations
 
@@ -30,8 +30,8 @@ OUT_PATH = (
     / "data/moment_tutorial/198_UCR_Anomaly_tiltAPB2_50000_124159_124985.out"
 )
 OUT_URL = (
-    "https://github.com/moment-timeseries-foundation-model/moment/raw/main/data/"
-    "198_UCR_Anomaly_tiltAPB2_50000_124159_124985.out"
+    "https://github.com/moment-timeseries-foundation-model/moment/"
+    "raw/main/data/198_UCR_Anomaly_tiltAPB2_50000_124159_124985.out"
 )
 TRAIN_END_MOMENT = 50000
 
@@ -61,7 +61,9 @@ def load_moment_out_raw(
     return raw, labels
 
 
-def scale_series_moment(raw: np.ndarray, train_end: int = TRAIN_END_MOMENT) -> np.ndarray:
+def scale_series_moment(
+    raw: np.ndarray, train_end: int = TRAIN_END_MOMENT
+) -> np.ndarray:
     """StandardScaler на префиксе train_end, как в туториале MOMENT."""
     scaler = StandardScaler()
     scaler.fit(raw[:train_end].reshape(-1, 1))
@@ -87,7 +89,7 @@ def _zs_test_metrics(
     batch_size: int,
 ) -> dict:
     """Метрики ZS на test с τ по val (max)."""
-    # τ по SE на val (max), затем evaluate_scores на test с глобальной аномалией.
+    # τ по SE на val (max), затем evaluate_scores на test.
     val_recon = reconstruct_part(
         model,
         WindowDataset(scaled, labels, val_slice, STRIDE_EVAL),
@@ -123,20 +125,23 @@ def pipeline_zero_shot_adj_best_f1(
 ) -> float:
     """Наш pipeline: WindowDataset, склейка окон, SE, adjbestf1 на test."""
     test_ds = WindowDataset(values, labels, test_slice, STRIDE_EVAL)
-    recon = reconstruct_part(model, test_ds, batch_size=batch_size, device=device)
+    recon = reconstruct_part(
+        model, test_ds, batch_size=batch_size, device=device
+    )
     test_x = values[test_slice]
     scores = score_from_recon(test_x, recon, kind="se")
     return float(adjbestf1(labels[test_slice], scores))
 
 
 def assert_out_txt_values_identical(tol: float = 0.0) -> float:
-    """Жёсткая проверка: .out (header=None) и UCR txt — одинаковые значения ряда."""
+    """Жёсткая проверка: .out (header=None) и UCR txt — те же значения."""
     raw_out, _ = load_moment_out_raw(header="none")
     txt = load_ucr_series(uid=198)
     diff = float(np.max(np.abs(raw_out - txt.values)))
     if diff > tol:
         raise RuntimeError(
-            f".out (header=None) и txt расходятся: max|diff|={diff}, ожидалось ≤ {tol}"
+            f".out (header=None) и txt расходятся: max|diff|={diff}, "
+            f"ожидалось ≤ {tol}"
         )
     return diff
 
@@ -148,7 +153,7 @@ def run_protocol_checkpoints(
     seed: int = 42,
     dry_run: bool = False,
 ) -> pd.DataFrame:
-    """Справочная таблица protocol_checkpoint.csv; стоп при расхождении out/txt."""
+    """Таблица protocol_checkpoint.csv; стоп при расхождении out/txt."""
     # Строки a–d: опубликованный F1, .out с разным header, наш split по txt.
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -189,12 +194,21 @@ def run_protocol_checkpoints(
         ("b_out_header0", 0),
         ("c_out_header_none", "none"),
     ):
-        raw, labels = load_moment_out_raw(header=header)  # type: ignore[arg-type]
+        raw, labels = load_moment_out_raw(
+            header=header
+        )  # type: ignore[arg-type]
         scaled = scale_series_moment(raw)
         test_sl = slice(TRAIN_END_MOMENT, len(scaled))
         a0, a1 = anomaly_span_from_labels(labels)
         m = _zs_test_metrics(
-            scaled, labels, val_sl, test_sl, (a0, a1), model, device, batch_size
+            scaled,
+            labels,
+            val_sl,
+            test_sl,
+            (a0, a1),
+            model,
+            device,
+            batch_size,
         )
         rows.append(
             {
@@ -209,7 +223,9 @@ def run_protocol_checkpoints(
                 "anomaly_end": a1,
                 "train_end": TRAIN_END_MOMENT,
                 "detail": "our_pipeline_ZS_large_SE",
-                "max_abs_diff_out_txt": max_diff if row_id == "c_out_header_none" else np.nan,
+                "max_abs_diff_out_txt": (
+                    max_diff if row_id == "c_out_header_none" else np.nan
+                ),
             }
         )
 

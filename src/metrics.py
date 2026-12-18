@@ -31,7 +31,9 @@ except ImportError:
         recall = tp / (tp + fn + 0.00001)
         return 2 * precision * recall / (precision + recall + 0.00001)
 
-    def adjust_predicts(score, label, threshold=None, pred=None, calc_latency=False):
+    def adjust_predicts(
+        score, label, threshold=None, pred=None, calc_latency=False
+    ):
         """Локальная копия point-adjustment из momentfm (fallback)."""
         score = np.asarray(score)
         # Расширение предсказаний назад по сегменту истинной аномалии
@@ -121,7 +123,7 @@ def evaluate_scores(
         tau: порог с validation.
         anomaly_global: глобальные границы аномалии для UCR-hit.
         test_start: глобальный индекс начала test.
-        adj_best_f1_value: если задано, не пересчитывать adjbestf1 (для сетки порогов).
+        adj_best_f1_value: если задано, не пересчитывать adjbestf1.
     Возвращает:
         Словарь метрик.
     """
@@ -171,10 +173,13 @@ def metrics_self_check() -> dict[str, bool]:
     Возвращает:
         Словарь passed -> bool по проверкам.
     """
+    # Игрушечные метки и почти идеальный score для контроля AUC-PR/F1.
     n = 200
     y = np.zeros(n, dtype=np.int64)
     y[100:120] = 1
-    s_perfect = y.astype(np.float64) + np.random.default_rng(0).normal(0, 0.01, n)
+    s_perfect = y.astype(np.float64) + np.random.default_rng(0).normal(
+        0, 0.01, n
+    )
     s_perfect = np.clip(s_perfect, 0, None)
 
     m_perfect = evaluate_scores(y, s_perfect, tau=0.5)
@@ -183,6 +188,7 @@ def metrics_self_check() -> dict[str, bool]:
         "perfect_pa_f1": m_perfect["pa_f1"] > 0.99,
     }
 
+    # Случайный score: AUC-ROC должен быть около 0.5.
     s_random = np.random.default_rng(1).random(n)
     m_rand = evaluate_scores(y, s_random, tau=np.median(s_random))
     checks["random_auc_near_half"] = 0.3 < m_rand["auc_roc"] < 0.7

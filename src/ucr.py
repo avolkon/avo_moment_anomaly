@@ -18,9 +18,7 @@ from src.config import (
     VAL_FRAC_MAIN,
 )
 
-_UCR_NAME_RE = re.compile(
-    r"^(\d+)_UCR_Anomaly_(.+?)_(\d+)_(\d+)_(\d+)\.txt$"
-)
+_UCR_NAME_RE = re.compile(r"^(\d+)_UCR_Anomaly_(.+?)_(\d+)_(\d+)_(\d+)\.txt$")
 
 
 @dataclass
@@ -74,7 +72,9 @@ def _load_manifest() -> dict[int, dict]:
     return {int(r["id"]): r for r in rows}
 
 
-def load_ucr_series(path: Path | None = None, uid: int | None = None) -> UCRSeries:
+def load_ucr_series(
+    path: Path | None = None, uid: int | None = None
+) -> UCRSeries:
     """Читает txt UCR, строит метки и проверяет sha256 по манифесту.
 
     Параметры:
@@ -125,7 +125,6 @@ def load_ucr_series(path: Path | None = None, uid: int | None = None) -> UCRSeri
     labels = np.zeros(len(values), dtype=np.int8)
     labels[a_start : a_end + 1] = 1
 
-    length = len(values)
     assert labels[:train_end].sum() == 0
     assert labels.sum() == a_end - a_start + 1
     assert a_start >= train_end
@@ -159,7 +158,7 @@ def make_splits(
     Возвращает:
         Словарь с ключами fit, val, test — объекты slice.
     """
-    # Для 198 — фиксированные границы; иначе val в хвосте train без меток аномалии.
+    # Для 198 — фиксированные границы; иначе val в хвосте train.
     length = len(series.values)
     train_end = series.train_end
 

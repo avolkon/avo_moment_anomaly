@@ -6,7 +6,6 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import numpy as np
 from sklearn.preprocessing import StandardScaler
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +19,9 @@ from tests.reference_tutorial_replica import reference_adj_best_f1_on_test
 
 
 def main() -> int:
+    # Участок: основная логика скрипта (1).
     """Сверяет adj_best_f1 референса туториала с нашим pipeline на 198."""
+    # Масштабирование ряда 198 и test с индекса 50 000.
     control_randomness(42)
     device = "cpu"
     s = load_ucr_series(uid=198)
@@ -30,9 +31,15 @@ def main() -> int:
     labels = s.labels
     test_sl = slice(50000, len(values))
 
+    # Участок: основная логика скрипта (2).
     model = load_moment_model("large", False, device)
-    ref = reference_adj_best_f1_on_test(values[test_sl], labels[test_sl], model, device)
-    ours = pipeline_zero_shot_adj_best_f1(values, labels, test_sl, model, device)
+    # Пара чисел: референс туториала и наш pipeline_zero_shot.
+    ref = reference_adj_best_f1_on_test(
+        values[test_sl], labels[test_sl], model, device
+    )
+    ours = pipeline_zero_shot_adj_best_f1(
+        values, labels, test_sl, model, device
+    )
     print(f"reference_adj_best_f1: {ref:.6f}")
     print(f"our_pipeline_adj_best_f1: {ours:.6f}")
     print(f"|delta|: {abs(ref - ours):.12f}")

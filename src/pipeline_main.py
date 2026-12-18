@@ -12,14 +12,10 @@ from src.baselines import evaluate_baseline_on_test, select_best_baseline
 from src.config import (
     DEFAULT_CONFIG,
     RESULTS_DIR,
-    STRIDE_EVAL,
-    STRIDE_FIT,
     save_config,
 )
-from src.metrics import evaluate_scores
 from src.preprocess import fit_scaler, transform_series
 from src.repro import control_randomness
-from src.scores import threshold_from_val
 from src.ucr import load_ucr_series, make_splits
 
 
@@ -35,7 +31,7 @@ def run_baselines_main(
     Возвращает:
         DataFrame метрик.
     """
-    # Стандартизация 198, выбор BB на val, метрики B0–B2 на test в metrics_main.csv.
+    # Стандартизация 198, BB на val, метрики B0–B2 на test → metrics_main.
     if config is None:
         cfg_path = RESULTS_DIR / "run_config.json"
         if cfg_path.exists():
@@ -83,7 +79,9 @@ def run_baselines_main(
     return df
 
 
-def prepare_series_context(uid: int, main_series: bool = False) -> dict[str, Any]:
+def prepare_series_context(
+    uid: int, main_series: bool = False
+) -> dict[str, Any]:
     """Готовит стандартизованный ряд, splits и датасеты для одного uid.
 
     Параметры:

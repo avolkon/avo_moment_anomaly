@@ -8,7 +8,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -19,7 +19,13 @@ from src.baselines import (
     evaluate_baseline_on_test,
     record_bb_selection_val,
 )
-from src.config import PROJECT_ROOT, RESULTS_DIR, STRIDE_EVAL, STRIDE_FIT, verify_config_sha256
+from src.config import (
+    PROJECT_ROOT,
+    RESULTS_DIR,
+    STRIDE_EVAL,
+    STRIDE_FIT,
+    verify_config_sha256,
+)
 from src.run_artifacts import (
     clear_results_dir,
     ensure_run_budget_summary_estimate,
@@ -49,6 +55,7 @@ from src.statistics import (
 from src.timing import flush_append, reset, set_context, timed
 from src.windows import WindowDataset
 
+
 def load_run_config(path: Path | None = None) -> dict[str, Any]:
     """Загружает run_config.json."""
     path = path or RESULTS_DIR / "run_config.json"
@@ -73,14 +80,14 @@ class LimitedWindowDataset(WindowDataset):
 def _ds(
     values, labels, sl, stride, dry_run: bool, limit_train: bool = False
 ) -> LimitedWindowDataset:
-    """Для dry-run укорачивает только fit-срез (train), val/test без урезания."""
+    # Участок: логический блок (1).
+    """Dry-run: укорачивает только fit; val/test без урезания."""
     if dry_run and limit_train:
         start = sl.start or 0
         end = min(sl.stop, start + 1024)
         sl = slice(start, end)
-    return LimitedWindowDataset(
-        values, labels, sl, stride, max_windows=2 if dry_run and limit_train else None
-    )
+    mw = 2 if dry_run and limit_train else None
+    return LimitedWindowDataset(values, labels, sl, stride, max_windows=mw)
 
 
 def _moment_metrics(
@@ -94,6 +101,7 @@ def _moment_metrics(
     dry_run: bool,
     method_name: str,
 ) -> dict[str, Any]:
+    # Участок: логический блок (1).
     """Метрики MOMENT на val/test: score, tau=max(val), evaluate_scores."""
     # Инференс или заглушка score при dry_run
     if dry_run:
@@ -102,6 +110,7 @@ def _moment_metrics(
         test_scores = rng.random(splits["test"].stop - splits["test"].start)
         runtime = 0.01
     else:
+        # Реальный прогон: val/test score и wall-time инференса.
         val_scores, test_scores, runtime = moment_scores_for_splits(
             model,
             values,
@@ -112,6 +121,7 @@ def _moment_metrics(
             batch_size=batch_size,
             device=device,
         )
+    # Порог max на val и полный набор метрик на test.
     tau = threshold_from_val(val_scores, "max")
     m = evaluate_scores(
         labels[splits["test"]],
@@ -134,6 +144,7 @@ def run_full_pipeline(
     run_start_perf = time.perf_counter()
     run_start_utc = datetime.now(timezone.utc).isoformat()
 
+    # Участок: этап полного прогона (1).
     out_dir = RESULTS_DIR / "dry_run" if dry_run else RESULTS_DIR
     artifact_dir = out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -141,7 +152,9 @@ def run_full_pipeline(
         clear_results_dir(RESULTS_DIR)
         ensure_run_budget_summary_estimate(RESULTS_DIR)
         script = PROJECT_ROOT / "scripts" / "run_unit_tests.py"
-        subprocess.run([sys.executable, str(script)], cwd=PROJECT_ROOT, check=True)
+        subprocess.run(
+            [sys.executable, str(script)], cwd=PROJECT_ROOT, check=True
+        )
     else:
         ensure_run_budget_summary_estimate(artifact_dir)
 
@@ -158,7 +171,9 @@ def run_full_pipeline(
         model_size = "small"
     device = "cuda" if torch.cuda.is_available() and not dry_run else "cpu"
     max_epochs_main = 1 if dry_run else int(config.get("MAX_EPOCHS_MAIN", 15))
-    max_epochs_panel = 1 if dry_run else int(config.get("MAX_EPOCHS_PANEL", 10))
+    max_epochs_panel = (
+        1 if dry_run else int(config.get("MAX_EPOCHS_PANEL", 10))
+    )
     panel_ids = list(config.get("panel_series_ids", []))
     if dry_run:
         panel_ids = panel_ids[:2]
@@ -176,6 +191,7 @@ def run_full_pipeline(
         )
     print("protocol_checkpoint:\n", df_proto.to_string(index=False))
 
+    # Основной прогон после контрольной точки протокола.
     set_context("full_run", "")
     timing_rows: list[dict[str, Any]] = []
     metrics_main_rows: list[dict[str, Any]] = []
@@ -205,6 +221,7 @@ def run_full_pipeline(
             seed=int(config["seed"]),
             results_dir=artifact_dir,
         )
+    # Оценка всех бейзлайнов на test с пометкой выбранного BB.
     for method in ["B0_zscore", "B1_moving_average", "B2_isolation_forest"]:
         with timed("baseline_evaluate_test", method=method):
             m = evaluate_baseline_on_test(
@@ -213,7 +230,9 @@ def run_full_pipeline(
         m["runtime_s"] = 0.0
         m["is_bb"] = int(method == bb)
         metrics_main_rows.append(m)
-    timing_rows.append({"stage": "baselines_main", "seconds": time.perf_counter() - t0})
+    timing_rows.append(
+        {"stage": "baselines_main", "seconds": time.perf_counter() - t0}
+    )
 
     # --- Кэш MOMENT: две копии весов ZS/FT ---
     t0 = time.perf_counter()
@@ -221,7 +240,10 @@ def run_full_pipeline(
     with timed("moment_model_cache_init"):
         cache = MomentModelCache(model_size, device)
     timing_rows.append(
-        {"stage": "moment_model_cache_init", "seconds": time.perf_counter() - t0}
+        {
+            "stage": "moment_model_cache_init",
+            "seconds": time.perf_counter() - t0,
+        }
     )
 
     # --- Zero-shot MOMENT на ряде 198 ---
@@ -230,58 +252,102 @@ def run_full_pipeline(
     with timed("moment_reset_zero_shot"):
         model_zs = cache.reset_zero_shot()
     m_zs = _moment_metrics(
-        model_zs, values, labels, splits, series.anomaly,
-        batch_inf, device, dry_run, "MOMENT_large_zero_shot",
+        model_zs,
+        values,
+        labels,
+        splits,
+        series.anomaly,
+        batch_inf,
+        device,
+        dry_run,
+        "MOMENT_large_zero_shot",
     )
     metrics_main_rows.append(m_zs)
-    timing_rows.append({"stage": "moment_zs_main", "seconds": time.perf_counter() - t0})
+    timing_rows.append(
+        {"stage": "moment_zs_main", "seconds": time.perf_counter() - t0}
+    )
 
     # --- Fine-tune головы и оценка FT на ряде 198 ---
     t0 = time.perf_counter()
     set_context("moment_ft_main", 198)
     with timed("moment_reset_for_finetune"):
         model_ft = cache.reset_for_finetune()
+    # Linear probing головы на fit-окнах с валидацией по val-mse.
     ft_res = finetune_head(
         model_ft,
-        _ds(values, labels, splits["fit"], STRIDE_FIT, dry_run, limit_train=True),
+        _ds(
+            values,
+            labels,
+            splits["fit"],
+            STRIDE_FIT,
+            dry_run,
+            limit_train=True,
+        ),
         _ds(values, labels, splits["val"], STRIDE_EVAL, dry_run),
         values,
         splits["val"],
         FTConfig(max_epochs=max_epochs_main, batch_size=batch_ft, patience=3),
         device=device,
     )
-    pd.DataFrame(ft_res.history).to_csv(artifact_dir / "ft_history.csv", index=False)
+    pd.DataFrame(ft_res.history).to_csv(
+        artifact_dir / "ft_history.csv", index=False
+    )
     m_ft = _moment_metrics(
-        model_ft, values, labels, splits, series.anomaly,
-        batch_inf, device, dry_run, "MOMENT_large_head_ft",
+        model_ft,
+        values,
+        labels,
+        splits,
+        series.anomaly,
+        batch_inf,
+        device,
+        dry_run,
+        "MOMENT_large_head_ft",
     )
     metrics_main_rows.append(m_ft)
-    timing_rows.append({"stage": "moment_ft_main", "seconds": time.perf_counter() - t0})
+    timing_rows.append(
+        {"stage": "moment_ft_main", "seconds": time.perf_counter() - t0}
+    )
 
     df_main = pd.DataFrame(metrics_main_rows)
     df_main.to_csv(artifact_dir / "metrics_main.csv", index=False)
 
     # --- Панель: BB + ZS + FT для каждого series_id ---
     panel_rows: list[dict[str, Any]] = []
+    # Для каждого ряда панели: BB, ZS и FT с теми же эпохами.
     for uid in panel_ids:
         t_series = time.perf_counter()
         set_context(f"panel_{uid}", uid)
         with timed("prepare_series_context"):
             p = prepare_series_context(uid, main_series=False)
-        pv, plab, pspl, pan = p["values"], p["labels"], p["splits"], p["series"].anomaly
+        pv, plab, pspl, pan = (
+            p["values"],
+            p["labels"],
+            p["splits"],
+            p["series"].anomaly,
+        )
 
+        # Лучший бейзлайн BB на test панельного ряда.
         m_bb = evaluate_baseline_on_test(bb, pv, plab, pspl, pan, "max")
         m_bb.update(series_id=uid, method=bb, is_bb=1)
         panel_rows.append(m_bb)
 
+        # Участок: этап полного прогона (2).
         pzs = cache.reset_zero_shot()
         mpzs = _moment_metrics(
-            pzs, pv, plab, pspl, pan, batch_inf, device, dry_run,
+            pzs,
+            pv,
+            plab,
+            pspl,
+            pan,
+            batch_inf,
+            device,
+            dry_run,
             "MOMENT_large_zero_shot",
         )
         mpzs["series_id"] = uid
         panel_rows.append(mpzs)
 
+        # FT головы на панели с отдельным чекпоинтом по series_id.
         pft = cache.reset_for_finetune()
         finetune_head(
             pft,
@@ -294,17 +360,30 @@ def run_full_pipeline(
             device=device,
         )
         mpft = _moment_metrics(
-            pft, pv, plab, pspl, pan, batch_inf, device, dry_run,
+            pft,
+            pv,
+            plab,
+            pspl,
+            pan,
+            batch_inf,
+            device,
+            dry_run,
             "MOMENT_large_head_ft",
         )
         mpft["series_id"] = uid
         panel_rows.append(mpft)
-        timing_rows.append({"stage": f"panel_{uid}", "seconds": time.perf_counter() - t_series})
+        timing_rows.append(
+            {
+                "stage": f"panel_{uid}",
+                "seconds": time.perf_counter() - t_series,
+            }
+        )
 
     df_panel = pd.DataFrame(panel_rows)
     df_panel.to_csv(artifact_dir / "metrics_panel.csv", index=False)
 
     # --- Статистика панели: Wilcoxon, Холм, LOO, дельты ---
+    # Первичные парные тесты по AUC-PR и вспомогательные метрики.
     sig_rows = panel_paired_tests(df_panel, metric="auc_pr", bb_method=bb)
     for aux_metric in ("auc_roc", "adj_best_f1"):
         sig_rows.extend(
@@ -317,9 +396,11 @@ def run_full_pipeline(
             )
         )
 
+    # Участок: этап полного прогона (3).
     per_series = panel_per_series_deltas(df_panel, bb, metric="auc_pr")
     per_series.to_csv(artifact_dir / "per_series_deltas.csv", index=False)
     loo_df = panel_leave_one_out(df_panel, bb, metric="auc_pr")
+    # Медиана дельт по сравнениям для сводной строки LOO.
     median_rows = []
     for comp in per_series["comparison"].unique():
         sub = per_series[per_series["comparison"] == comp]
@@ -347,16 +428,25 @@ def run_full_pipeline(
         from src.baselines import compute_baseline_scores
         from src.scores import score_from_recon
 
+        # Сохранение npz со score ZS/FT/BB и вспомогательная significance.
         tds = WindowDataset(values, labels, test_sl, STRIDE_EVAL)
-        test_recon_zs = reconstruct_part(model_zs, tds, batch_inf, device=device)
-        test_recon_ft = reconstruct_part(model_ft, tds, batch_inf, device=device)
+        test_recon_zs = reconstruct_part(
+            model_zs, tds, batch_inf, device=device
+        )
+        test_recon_ft = reconstruct_part(
+            model_ft, tds, batch_inf, device=device
+        )
         bb_scores = compute_baseline_scores(bb, values, splits["fit"])[test_sl]
         zs_scores = score_from_recon(values[test_sl], test_recon_zs, "se")
         ft_scores = score_from_recon(values[test_sl], test_recon_ft, "se")
         val_sl = splits["val"]
         val_ds = WindowDataset(values, labels, val_sl, STRIDE_EVAL)
-        val_recon_zs = reconstruct_part(model_zs, val_ds, batch_inf, device=device)
-        val_recon_ft = reconstruct_part(model_ft, val_ds, batch_inf, device=device)
+        val_recon_zs = reconstruct_part(
+            model_zs, val_ds, batch_inf, device=device
+        )
+        val_recon_ft = reconstruct_part(
+            model_ft, val_ds, batch_inf, device=device
+        )
         zs_val_scores = score_from_recon(values[val_sl], val_recon_zs, "se")
         ft_val_scores = score_from_recon(values[val_sl], val_recon_ft, "se")
         tau_zs = threshold_from_val(zs_val_scores, "max")
@@ -383,6 +473,7 @@ def run_full_pipeline(
             )
         )
     elif dry_run:
+        # Заглушка npz для dry-run без загрузки MOMENT.
         n_test = test_sl.stop - (test_sl.start or 0)
         rng = np.random.default_rng(42)
         np.savez_compressed(
@@ -398,7 +489,9 @@ def run_full_pipeline(
     # --- Раздел 7: extended score/threshold и eval_fn для auxiliary ---
     df_sig.to_csv(artifact_dir / "significance.csv", index=False)
 
+    # Участок: этап полного прогона (4).
     def eval_fn(y, s, tau, adj_best_f1_value=None):
+        # Участок: логический блок (1).
         """Обёртка evaluate_scores с границами аномалии ряда 198."""
         return evaluate_scores(
             y,
@@ -409,12 +502,21 @@ def run_full_pipeline(
             adj_best_f1_value=adj_best_f1_value,
         )
 
+    # Участок: этап полного прогона (5).
     t0 = time.perf_counter()
     set_context("extended_section7", 198)
     ext_rows: list[dict] = []
     selected_rows: list[dict] = []
     if dry_run:
-        ext_rows = [{"method": "dry_run", "score_kind": "se", "threshold_rule": "max", "selection_role": "primary_val_selected"}]
+        # Минимальная строка сетки score×порог без полного section7.
+        ext_rows = [
+            {
+                "method": "dry_run",
+                "score_kind": "se",
+                "threshold_rule": "max",
+                "selection_role": "primary_val_selected",
+            }
+        ]
     else:
         ext_rows, selected_rows = run_extended_section7(
             values,
@@ -434,12 +536,15 @@ def run_full_pipeline(
         pd.DataFrame(selected_rows).to_csv(
             artifact_dir / "extended_selected.csv", index=False
         )
-    timing_rows.append({"stage": "extended_section7", "seconds": time.perf_counter() - t0})
+    timing_rows.append(
+        {"stage": "extended_section7", "seconds": time.perf_counter() - t0}
+    )
 
     # --- Section 7 auxiliary (вне Холма) ---
     t0 = time.perf_counter()
     from src.section7_auxiliary import run_section7_auxiliary
 
+    # Девять вспомогательных групп score (role=auxiliary).
     aux_res = run_section7_auxiliary(
         values,
         labels,
@@ -465,27 +570,34 @@ def run_full_pipeline(
         from src.section7_auxiliary import enrich_working_point_section7
 
         enrich_working_point_section7(artifact_dir, selected_rows)
-    timing_rows.append({"stage": "section7_auxiliary", "seconds": time.perf_counter() - t0})
+    timing_rows.append(
+        {"stage": "section7_auxiliary", "seconds": time.perf_counter() - t0}
+    )
 
     # --- Сводка тайминга, бюджета и run_manifest ---
     actual_total = time.perf_counter() - run_start_perf
     run_end_utc = datetime.now(timezone.utc).isoformat()
 
+    # Участок: этап полного прогона (6).
     ops_path = artifact_dir / "full_run_timing_ops.csv"
     flush_append(ops_path)
+    # Стадии прогона и покомпонентные операции в одном CSV.
     df_stages = pd.DataFrame(timing_rows)
     df_stages["operation"] = "stage_total"
     df_stages["actual_seconds"] = df_stages["seconds"]
     df_stages["record_type"] = "actual"
     df_ops = pd.read_csv(ops_path) if ops_path.exists() else pd.DataFrame()
     if not df_ops.empty:
-        df_ops["actual_seconds"] = df_ops.get("seconds", df_ops.get("actual_seconds"))
+        df_ops["actual_seconds"] = df_ops.get(
+            "seconds", df_ops.get("actual_seconds")
+        )
         df_ops["record_type"] = "actual"
     df_timing = pd.concat([df_stages, df_ops], ignore_index=True, sort=False)
     df_timing["run_start_utc"] = run_start_utc
     df_timing["run_end_utc"] = run_end_utc
     df_timing.to_csv(artifact_dir / "full_run_timing.csv", index=False)
 
+    # Фактическое время и сравнение со сметой RUN_BUDGET_MIN.
     estimate_seconds = read_budget_estimate_seconds(RESULTS_DIR)
     update_run_budget_summary_actual(
         actual_total,
@@ -495,6 +607,7 @@ def run_full_pipeline(
         results_dir=artifact_dir,
     )
 
+    # Участок: этап полного прогона (7).
     sha_end = verify_config_sha256(config)
     print("config_sha256 (end):", sha_end)
     if not dry_run:
@@ -506,6 +619,7 @@ def run_full_pipeline(
             results_dir=RESULTS_DIR,
         )
 
+    # Участок: этап полного прогона (8).
     return {
         "metrics_main": df_main,
         "metrics_panel": df_panel,

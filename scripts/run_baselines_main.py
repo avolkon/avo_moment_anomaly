@@ -4,9 +4,7 @@
 from __future__ import annotations
 
 import sys
-
 from pathlib import Path
-import sys
 
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
@@ -16,6 +14,7 @@ from src.pipeline_main import run_baselines_main
 
 def main() -> int:
     """Запускает бейзлайны и печатает таблицу."""
+    # Проверка/шаг функции main.
     df = run_baselines_main()
     print(df.to_string(index=False))
     return 0

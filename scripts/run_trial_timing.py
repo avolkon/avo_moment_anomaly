@@ -16,8 +16,18 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from src.config import DEFAULT_CONFIG, PANEL_SHORTEST_ID, RESULTS_DIR, STRIDE_FIT
-from src.moment_model import FTConfig, finetune_head, load_moment_model, reconstruct_part
+from src.config import (
+    DEFAULT_CONFIG,
+    PANEL_SHORTEST_ID,
+    RESULTS_DIR,
+    STRIDE_FIT,
+)
+from src.moment_model import (
+    FTConfig,
+    finetune_head,
+    load_moment_model,
+    reconstruct_part,
+)
 from src.pipeline_main import prepare_series_context
 from src.repro import collect_versions, control_randomness
 from src.trial_budget import (
@@ -30,6 +40,7 @@ from src.windows import WindowDataset
 
 def main() -> int:
     """Снимает тайминги, экстраполирует бюджет и печатает таблицы в stdout."""
+    # Фиксированный сид, устройство и размер модели для trial.
     control_randomness(42)
     cfg = dict(DEFAULT_CONFIG)
     cfg["trial_run"] = True
@@ -37,9 +48,12 @@ def main() -> int:
     model_size = cfg["model_size"] if device == "cuda" else "small"
     versions = collect_versions()
 
+    # Накопление строк trial_timing по стадиям.
     rows = []
     t_load0 = time.perf_counter()
-    model = load_moment_model(model_size=model_size, finetune=False, device=device)
+    model = load_moment_model(
+        model_size=model_size, finetune=False, device=device
+    )
     rows.append(
         {
             "stage": "load_weights",
@@ -55,6 +69,7 @@ def main() -> int:
     labels = ctx198["labels"]
     splits = ctx198["splits"]
 
+    # Zero-shot infer val+test на ряде 198.
     val_ds = WindowDataset(values, labels, splits["val"], stride=512)
     test_ds = WindowDataset(values, labels, splits["test"], stride=512)
     t_inf0 = time.perf_counter()
@@ -70,7 +85,10 @@ def main() -> int:
         }
     )
 
-    model_ft = load_moment_model(model_size=model_size, finetune=True, device=device)
+    # Одна эпоха finetune головы на fit+val (198).
+    model_ft = load_moment_model(
+        model_size=model_size, finetune=True, device=device
+    )
     train_ds = WindowDataset(values, labels, splits["fit"], stride=STRIDE_FIT)
     t_ft0 = time.perf_counter()
     finetune_head(
@@ -91,6 +109,7 @@ def main() -> int:
         }
     )
 
+    # Короткий ряд панели: zero-shot infer test.
     ctx152 = prepare_series_context(PANEL_SHORTEST_ID, main_series=False)
     v152 = ctx152["values"]
     lab152 = ctx152["labels"]
@@ -107,6 +126,7 @@ def main() -> int:
         }
     )
 
+    # Сохранение CSV/meta и экстраполяция run_config_proposed.
     meta = {
         "hostname": platform.node(),
         "python": platform.python_version(),
@@ -118,9 +138,12 @@ def main() -> int:
     df = pd.DataFrame(rows)
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     df.to_csv(RESULTS_DIR / "trial_timing.csv", index=False)
-    with open(RESULTS_DIR / "trial_timing_meta.json", "w", encoding="utf-8") as fh:
+    with open(
+        RESULTS_DIR / "trial_timing_meta.json", "w", encoding="utf-8"
+    ) as fh:
         json.dump(meta, fh, indent=2)
 
+    # Экстраполяция бюджета и запись run_config_proposed.json.
     proposed = propose_run_config(df, base_config=cfg)
     proposed_path = save_proposed_config(proposed)
 
@@ -136,6 +159,7 @@ def main() -> int:
     print("=" * 72)
     print(format_proposed_for_display(proposed))
     print("=" * 72)
+    # Краткий JSON с ключами лимитов для сверки в Colab.
     display_keys = {
         k: proposed[k]
         for k in (

@@ -17,7 +17,7 @@ from src.config import (
     STRIDE_EVAL,
     STRIDE_FIT,
 )
-from src.moment_model import load_moment_model, reconstruct_part
+from src.moment_model import reconstruct_part
 from src.preprocess import fit_scaler, transform_series
 from src.scores import score_from_recon
 from src.series_period import estimate_period_acf
@@ -25,7 +25,9 @@ from src.ucr import load_ucr_series, make_splits
 from src.windows import WindowDataset
 
 
-def _anomaly_spans(ax, seg_lab: np.ndarray, t: np.ndarray, *, y_min: float, y_max: float) -> None:
+def _anomaly_spans(
+    ax, seg_lab: np.ndarray, t: np.ndarray, *, y_min: float, y_max: float
+) -> None:
     """Закрашивает участки с меткой аномалии на оси."""
     in_anom = seg_lab.astype(bool)
     if not in_anom.any():
@@ -136,7 +138,9 @@ def window_tensor_summary_198() -> pd.DataFrame:
             {
                 "part": part_name,
                 "n_windows": n_win,
-                "x_shape": str(x_shapes.pop() if len(x_shapes) == 1 else x_shapes),
+                "x_shape": str(
+                    x_shapes.pop() if len(x_shapes) == 1 else x_shapes
+                ),
                 "input_mask_mean_frac": float(np.mean(mask_fracs)),
             }
         )
@@ -186,15 +190,23 @@ def plot_baseline_scores_test(
     ax.plot(x, scores, lw=0.6, color="purple", label="score")
     ax.axhline(tau, color="gray", ls=":", label=f"τ={tau:.4f}")
     _anomaly_spans(
-        ax, lab, np.arange(len(scores)), y_min=float(scores.min()), y_max=float(scores.max())
+        ax,
+        lab,
+        np.arange(len(scores)),
+        y_min=float(scores.min()),
+        y_max=float(scores.max()),
     )
     ax2 = ax.twinx()
-    ax2.fill_between(x, 0, lab, color="orange", alpha=0.2, step="mid", label="метка")
+    ax2.fill_between(
+        x, 0, lab, color="orange", alpha=0.2, step="mid", label="метка"
+    )
     ax2.set_ylim(-0.05, 1.05)
     ax2.set_yticks([0, 1])
     lines1, labels1 = ax.get_legend_handles_labels()
     lines2, labels2 = ax2.get_legend_handles_labels()
-    ax.legend(lines1 + lines2, labels1 + labels2, loc="upper right", fontsize=8)
+    ax.legend(
+        lines1 + lines2, labels1 + labels2, loc="upper right", fontsize=8
+    )
     ax.set_title(title)
     fig.tight_layout()
     if save_path:
@@ -213,8 +225,6 @@ def plot_moment_scores_test(
     save_path: Path | None = None,
 ) -> plt.Figure:
     """Скор MOMENT (SE) на тесте с меткой аномалии и порогом val-max."""
-    sl = test_slice
-    seg_lab = labels[sl]
     return plot_baseline_scores_test(
         values,
         scores,
@@ -255,7 +265,9 @@ def plot_reconstruction_windows(
         seg_s = scores[local : local + 512]
         seg_lab = test_lab[local : local + 512]
         t = np.arange(512)
-        ylo, yhi = float(min(seg_x.min(), seg_r.min())), float(max(seg_x.max(), seg_r.max()))
+        ylo, yhi = float(min(seg_x.min(), seg_r.min())), float(
+            max(seg_x.max(), seg_r.max())
+        )
 
         axes[i, 0].plot(t, seg_x, lw=0.8, color="steelblue")
         _anomaly_spans(axes[i, 0], seg_lab, t, y_min=ylo, y_max=yhi)
@@ -266,19 +278,41 @@ def plot_reconstruction_windows(
         axes[i, 1].set_title("реконструкция", fontsize=9)
 
         axes[i, 2].plot(t, seg_s, lw=0.8, color="crimson")
-        _anomaly_spans(axes[i, 2], seg_lab, t, y_min=float(seg_s.min()), y_max=float(seg_s.max()))
+        _anomaly_spans(
+            axes[i, 2],
+            seg_lab,
+            t,
+            y_min=float(seg_s.min()),
+            y_max=float(seg_s.max()),
+        )
         axes[i, 2].set_title("score SE", fontsize=9)
 
         ax_s = axes[i, 3]
         ax_s.plot(t, seg_s, lw=0.8, color="crimson", label="score SE")
-        _anomaly_spans(ax_s, seg_lab, t, y_min=float(seg_s.min()), y_max=float(seg_s.max()))
+        _anomaly_spans(
+            ax_s,
+            seg_lab,
+            t,
+            y_min=float(seg_s.min()),
+            y_max=float(seg_s.max()),
+        )
         ax_l = ax_s.twinx()
-        ax_l.fill_between(t, 0, seg_lab, color="orange", alpha=0.35, step="mid", label="метка")
+        ax_l.fill_between(
+            t,
+            0,
+            seg_lab,
+            color="orange",
+            alpha=0.35,
+            step="mid",
+            label="метка",
+        )
         ax_l.set_ylim(-0.05, 1.05)
         ax_l.set_yticks([0, 1])
         lines1, lab1 = ax_s.get_legend_handles_labels()
         lines2, lab2 = ax_l.get_legend_handles_labels()
-        ax_s.legend(lines1 + lines2, lab1 + lab2, fontsize=7, loc="upper right")
+        ax_s.legend(
+            lines1 + lines2, lab1 + lab2, fontsize=7, loc="upper right"
+        )
         ax_s.set_title("score + метка", fontsize=9)
 
     fig.suptitle("Реконструкция MOMENT на тестовых окнах")
@@ -322,13 +356,27 @@ def plot_reconstruction_windows_demo(
             )
         ):
             axes[i, col].plot(t, seg, lw=0.8, color=color)
-            _anomaly_spans(axes[i, col], seg_lab, t, y_min=float(seg.min()), y_max=float(seg.max()))
+            _anomaly_spans(
+                axes[i, col],
+                seg_lab,
+                t,
+                y_min=float(seg.min()),
+                y_max=float(seg.max()),
+            )
             axes[i, col].set_title(ttl, fontsize=9)
         ax_s = axes[i, 3]
         ax_s.plot(t, seg_s, lw=0.8, color="crimson")
-        _anomaly_spans(ax_s, seg_lab, t, y_min=float(seg_s.min()), y_max=float(seg_s.max()))
+        _anomaly_spans(
+            ax_s,
+            seg_lab,
+            t,
+            y_min=float(seg_s.min()),
+            y_max=float(seg_s.max()),
+        )
         ax_l = ax_s.twinx()
-        ax_l.fill_between(t, 0, seg_lab, color="orange", alpha=0.35, step="mid")
+        ax_l.fill_between(
+            t, 0, seg_lab, color="orange", alpha=0.35, step="mid"
+        )
         ax_s.set_title("score + метка", fontsize=9)
     fig.suptitle("Демо: панели реконструкции (CPU)")
     fig.tight_layout()
@@ -337,7 +385,9 @@ def plot_reconstruction_windows_demo(
     return fig
 
 
-def plot_ft_history(csv_path: Path | None = None, save_path: Path | None = None) -> plt.Figure:
+def plot_ft_history(
+    csv_path: Path | None = None, save_path: Path | None = None
+) -> plt.Figure:
     """Кривые train_loss и val_mse по эпохам."""
     path = csv_path or RESULTS_DIR / "ft_history.csv"
     df = pd.read_csv(path)
@@ -359,8 +409,15 @@ def plot_panel_aucpr_bars(
     save_path: Path | None = None,
 ) -> plt.Figure:
     """Столбчатая диаграмма AUC-PR по рядам панели."""
-    methods = ["MOMENT_large_zero_shot", "MOMENT_large_head_ft", "B2_isolation_forest"]
-    pivot = df_panel.pivot(index="series_id", columns="method", values="auc_pr")
+    # Три метода панели: ZS, FT и выбранный бейзлайн B2.
+    methods = [
+        "MOMENT_large_zero_shot",
+        "MOMENT_large_head_ft",
+        "B2_isolation_forest",
+    ]
+    pivot = df_panel.pivot(
+        index="series_id", columns="method", values="auc_pr"
+    )
     cols = [m for m in methods if m in pivot.columns]
     fig, ax = plt.subplots(figsize=(10, 4))
     pivot[cols].plot(kind="bar", ax=ax)
@@ -388,13 +445,15 @@ def plot_working_point_scores(
 
 
 def notebook_demo_plots_cpu() -> None:
-    """Быстрая отрисовка на CPU для проверки синтаксиса (без полного GPU-прогона)."""
+    """Быстрая отрисовка на CPU для проверки синтаксиса (без GPU-прогона)."""
     # Контекст 198 и сохранение демо-PNG в RESULTS_DIR.
     from src.pipeline_main import prepare_series_context
 
     ctx = prepare_series_context(198, main_series=True)
     plot_series_198_splits(
-        ctx["values"], ctx["labels"], ctx["series"].anomaly,
+        ctx["values"],
+        ctx["labels"],
+        ctx["series"].anomaly,
         save_path=RESULTS_DIR / "_notebook_demo_series198.png",
     )
     a0, _ = ctx["series"].anomaly
@@ -407,14 +466,22 @@ def notebook_demo_plots_cpu() -> None:
         save_path=RESULTS_DIR / "_notebook_demo_recon_panels.png",
     )
     rng = np.random.default_rng(0)
-    fake_scores = rng.exponential(0.1, size=ctx["splits"]["test"].stop - ctx["splits"]["test"].start)
+    fake_scores = rng.exponential(
+        0.1, size=ctx["splits"]["test"].stop - ctx["splits"]["test"].start
+    )
     plot_moment_scores_test(
         ctx["values"],
         fake_scores,
         ctx["splits"]["test"],
         ctx["labels"],
         ctx["series"].anomaly,
-        tau=float(np.max(fake_scores[ctx["splits"]["val"].stop - ctx["splits"]["val"].start :])),
+        tau=float(
+            np.max(
+                fake_scores[
+                    ctx["splits"]["val"].stop - ctx["splits"]["val"].start :
+                ]
+            )
+        ),
         title="Демо: FT score на тесте",
         save_path=RESULTS_DIR / "_notebook_demo_ft_scores.png",
     )

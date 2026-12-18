@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Смета полного прогона: trial T4 (GPU model) + profile CPU (metrics/базовые ops)."""
+"""Смета полного прогона: trial T4 (GPU) и profile CPU (metrics)."""
 
 from __future__ import annotations
+from src.trial_budget import _round_budget_minutes, _window_counts
+from src.config import PANEL_SERIES_IDS, RESULTS_DIR
 
 import json
 import sys
@@ -13,12 +15,10 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from src.config import PANEL_SERIES_IDS, RESULTS_DIR
-from src.trial_budget import _round_budget_minutes, _window_counts
-
 
 def measure_baselines_seconds() -> float:
     """Замеряет wall-time полного прогона бейзлайнов на CPU."""
+    # Начало кода функции measure_baselines_seconds.
     import time
     from src.pipeline_main import run_baselines_main
 
@@ -29,17 +29,22 @@ def measure_baselines_seconds() -> float:
 
 def _measure_interleaved_seconds_cpu() -> float:
     """Замер interleaved на val 198 (small, CPU)."""
+    # Начало кода функции _measure_interleaved_seconds_cpu.
     import time
 
+    # Участок: логический блок (1).
     from src.moment_model import load_moment_model
     from src.moment_interleaved import interleaved_scores_part
     from src.pipeline_main import prepare_series_context
     from src.windows import WindowDataset
     from src.config import STRIDE_EVAL
 
+    # Участок: логический блок (2).
     ctx = prepare_series_context(198, main_series=True)
     model = load_moment_model("small", False, "cpu")
-    ds = WindowDataset(ctx["values"], ctx["labels"], ctx["splits"]["val"], STRIDE_EVAL)
+    ds = WindowDataset(
+        ctx["values"], ctx["labels"], ctx["splits"]["val"], STRIDE_EVAL
+    )
     t0 = time.perf_counter()
     interleaved_scores_part(model, ds, batch_size=16, device="cpu")
     return time.perf_counter() - t0
@@ -47,26 +52,31 @@ def _measure_interleaved_seconds_cpu() -> float:
 
 def per_point_adj_s() -> float:
     """Секунд adjbestf1 на точку теста (CPU large, momentfm)."""
+    # Проверка/шаг функции per_point_adj_s.
     return 0.65 / 78767
 
 
 def main() -> int:
+    # Участок: основная логика скрипта (1).
     """Строит CSV/JSON сметы времени полного GPU-прогона из trial и профиля."""
+    # Начало кода функции main.
     df_trial = pd.read_csv(RESULTS_DIR / "trial_timing.csv")
-    t_load = float(df_trial.loc[df_trial["stage"] == "load_weights", "seconds"].iloc[0])
-    t_inf198 = float(df_trial.loc[df_trial["stage"] == "zero_shot_infer_198", "seconds"].iloc[0])
-    n_inf198 = int(df_trial.loc[df_trial["stage"] == "zero_shot_infer_198", "n_val_windows"].iloc[0]) + int(
-        df_trial.loc[df_trial["stage"] == "zero_shot_infer_198", "n_test_windows"].iloc[0]
+    t_load = float(
+        df_trial.loc[df_trial["stage"] == "load_weights", "seconds"].iloc[0]
     )
-    t_epoch_trial = float(df_trial.loc[df_trial["stage"] == "finetune_1_epoch_198", "seconds"].iloc[0])
-    # Colab full run #4: ~63 s/эпоху на large при 310 fit-окнах (trial ~25.5 s — занижение).
+    stage_zs = df_trial["stage"] == "zero_shot_infer_198"
+    t_inf198 = float(df_trial.loc[stage_zs, "seconds"].iloc[0])
+    n_inf198 = int(df_trial.loc[stage_zs, "n_val_windows"].iloc[0]) + int(
+        df_trial.loc[stage_zs, "n_test_windows"].iloc[0]
+    )
+    stage_ft = df_trial["stage"] == "finetune_1_epoch_198"
+    t_epoch_trial = float(df_trial.loc[stage_ft, "seconds"].iloc[0])
+    # Colab #4: ~63 s/эпоху на large (trial ~25.5 s — занижение).
     t_epoch_gpu = max(t_epoch_trial, 63.0)
-    n_fit_ref = int(df_trial.loc[df_trial["stage"] == "finetune_1_epoch_198", "n_fit_windows"].iloc[0])
-
     per_window_infer_gpu = t_inf198 / max(n_inf198, 1)
     per_window_val_recon_gpu = per_window_infer_gpu
 
-    profile = RESULTS_DIR / "timing_profile_summary.csv"
+    # Участок: основная логика скрипта (2).
     adj_per_point = per_point_adj_s()
     baselines_s = measure_baselines_seconds() * 1.2
     stats_s = 45.0
@@ -80,8 +90,10 @@ def main() -> int:
 
     def metrics_block(n_test_points: int, n_methods: int = 3) -> float:
         """Оценка CPU-времени adj_best_f1 на всех точках теста."""
+        # Проверка/шаг функции metrics_block.
         return adj_per_point * n_test_points * n_methods
 
+    # Участок: основная логика скрипта (3).
     rows.append(
         {
             "stage": "protocol_checkpoint_ab",
@@ -90,12 +102,37 @@ def main() -> int:
             "notes": "load + 2× test-198 infer large",
         }
     )
-    rows.append({"stage": "moment_model_cache_init", "operation": "moment_model_cache_init", "seconds_est": t_load * 2})
-    rows.append({"stage": "baselines_main", "operation": "baselines", "seconds_est": baselines_s})
+    rows.append(
+        {
+            "stage": "moment_model_cache_init",
+            "operation": "moment_model_cache_init",
+            "seconds_est": t_load * 2,
+        }
+    )
+    rows.append(
+        {
+            "stage": "baselines_main",
+            "operation": "baselines",
+            "seconds_est": baselines_s,
+        }
+    )
 
+    # Участок: основная логика скрипта (4).
     n_val, n_test, n_fit_main = _window_counts(198, main_series=True)
-    rows.append({"stage": "moment_zs_main", "operation": "infer_val_test", "seconds_est": per_window_infer_gpu * (n_val + n_test)})
-    rows.append({"stage": "moment_zs_main", "operation": "metrics", "seconds_est": metrics_block(n_test, 1)})
+    rows.append(
+        {
+            "stage": "moment_zs_main",
+            "operation": "infer_val_test",
+            "seconds_est": per_window_infer_gpu * (n_val + n_test),
+        }
+    )
+    rows.append(
+        {
+            "stage": "moment_zs_main",
+            "operation": "metrics",
+            "seconds_est": metrics_block(n_test, 1),
+        }
+    )
     epoch_gpu = t_epoch_gpu + per_window_val_recon_gpu * n_val
     rows.append(
         {
@@ -105,14 +142,27 @@ def main() -> int:
             "notes": f"{epoch_gpu:.2f}s/epoch GPU trial-scaled",
         }
     )
-    rows.append({"stage": "moment_infer_post_ft_main", "operation": "infer_val_test", "seconds_est": per_window_infer_gpu * (n_val + n_test)})
-    rows.append({"stage": "moment_infer_post_ft_main", "operation": "metrics", "seconds_est": metrics_block(n_test, 1)})
+    rows.append(
+        {
+            "stage": "moment_infer_post_ft_main",
+            "operation": "infer_val_test",
+            "seconds_est": per_window_infer_gpu * (n_val + n_test),
+        }
+    )
+    rows.append(
+        {
+            "stage": "moment_infer_post_ft_main",
+            "operation": "metrics",
+            "seconds_est": metrics_block(n_test, 1),
+        }
+    )
 
     panel_total = 0.0
     for uid in PANEL_SERIES_IDS:
         nv, nt, nf = _window_counts(uid, main_series=False)
         from src.ucr import load_ucr_series
 
+        # Участок: основная логика скрипта (5).
         s = load_ucr_series(uid=uid)
         n_test_pts = len(s.values) - s.train_end
         series_s = (
@@ -121,9 +171,23 @@ def main() -> int:
             + metrics_block(n_test_pts, 3)
         )
         panel_total += series_s
-        rows.append({"stage": f"panel_{uid}", "operation": "panel_series_total", "seconds_est": series_s, "n_fit": nf})
+        rows.append(
+            {
+                "stage": f"panel_{uid}",
+                "operation": "panel_series_total",
+                "seconds_est": series_s,
+                "n_fit": nf,
+            }
+        )
 
-    rows.append({"stage": "panel_total", "operation": "panel_8", "seconds_est": panel_total})
+    # Участок: основная логика скрипта (6).
+    rows.append(
+        {
+            "stage": "panel_total",
+            "operation": "panel_8",
+            "seconds_est": panel_total,
+        }
+    )
     section7_s = (
         4 * per_window_infer_gpu * n_test
         + 2 * interleaved_gpu * 2
@@ -135,7 +199,9 @@ def main() -> int:
             "stage": "extended_section7",
             "operation": "recon_plus_metrics_interleaved",
             "seconds_est": section7_s,
-            "notes": f"interleaved_gpu~{interleaved_gpu:.1f}s×4 passes×2 methods",
+            "notes": (
+                f"interleaved_gpu~{interleaved_gpu:.1f}s×4 " "passes×2 methods"
+            ),
         }
     )
     rows.append(
@@ -150,14 +216,28 @@ def main() -> int:
             "stage": "section7_auxiliary",
             "operation": "working_point_extended_variants",
             "seconds_est": 330.0,
-            "notes": "overlap128 ZS+FT, discord×9 series, downsample ref, VUS CPU",
+            "notes": ("overlap128 ZS+FT, discord×9, downsample ref, VUS CPU"),
         }
     )
-    rows.append({"stage": "statistics", "operation": "wilcoxon_bootstrap", "seconds_est": stats_s})
+    rows.append(
+        {
+            "stage": "statistics",
+            "operation": "wilcoxon_bootstrap",
+            "seconds_est": stats_s,
+        }
+    )
 
+    # Участок: основная логика скрипта (7).
+    # Сумма стадий без дубля panel_total и строка TOTAL.
     df = pd.DataFrame(rows)
-    total_s = float(df[~df["stage"].isin(["panel_total"])]["seconds_est"].sum())
-    df.loc[len(df)] = {"stage": "TOTAL", "operation": "sum", "seconds_est": total_s}
+    total_s = float(
+        df[~df["stage"].isin(["panel_total"])]["seconds_est"].sum()
+    )
+    df.loc[len(df)] = {
+        "stage": "TOTAL",
+        "operation": "sum",
+        "seconds_est": total_s,
+    }
     df.to_csv(RESULTS_DIR / "run_budget_estimate.csv", index=False)
     summary = {
         "estimate_seconds": total_s,
@@ -169,8 +249,12 @@ def main() -> int:
         "gpu_epoch_colab_calibrated_s": t_epoch_gpu,
         "gpu_per_window_infer_s": per_window_infer_gpu,
         "cpu_adjbestf1_per_test_point_s": adj_per_point,
-        "notes": "GPU: infer+train из trial T4; metrics ~CPU adjbestf1×n_test; панель масштабируется по fit windows и длине test.",
+        "notes": (
+            "GPU: infer+train из trial T4; metrics ~CPU adjbestf1×n_test; "
+            "панель масштабируется по fit windows и длине test."
+        ),
     }
+    # JSON-сводка для run_manifest и ноутбука (estimate + RUN_BUDGET_MIN).
     (RESULTS_DIR / "run_budget_summary.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
     )

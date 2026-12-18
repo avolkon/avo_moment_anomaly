@@ -1,11 +1,11 @@
-# Референсная копия фрагментов ноутбука MOMENT anomaly_detection — ТОЛЬКО для
-# тестов эквивалентности (checkpoint B, scripts/compare_out_vs_txt.py, diagnose).
+# Референсная копия фрагментов ноутбука MOMENT anomaly_detection —
+# ТОЛЬКО для тестов эквивалентности (checkpoint B, compare_out_vs_txt).
 # Не импортировать из src/, run_full_pipeline или Colab-лаунчера.
 #
 # Источник (ячеи инференса и склейки test):
 # https://github.com/moment-timeseries-foundation-model/moment/blob/main/tutorials/anomaly_detection.ipynb
 
-"""Референсная реплика туториала MOMENT: только для тестов согласованности с .out."""
+"""Реплика туториала MOMENT: тесты согласованности с .out."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def load_tutorial_out_series(
     path,
     header: Union[Literal["none"], int] = 0,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Загрузка .out как в туториале (header=0) или полный ряд (header=None)."""
+    """Загрузка .out как в туториале (header=0) или полный ряд (none)."""
     from sklearn.preprocessing import StandardScaler
 
     if header == "none":

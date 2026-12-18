@@ -46,7 +46,7 @@ def select_best_score_threshold_val(
     val_y_syn: np.ndarray,
     score_variants_val: Dict[str, np.ndarray],
 ) -> tuple[str, str]:
-    """Выбирает лучшую пару score×порог по F1 на val (метки и score — с синтетикой).
+    """Лучшая пара score×порог по F1 на val (метки и score с синтетикой).
 
     Параметры:
         val_y_syn: метки validation с синтетической аномалией.

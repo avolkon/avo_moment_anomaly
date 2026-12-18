@@ -19,7 +19,9 @@ STOP_WORDS = re.compile(
 
 
 def main() -> int:
+    # Участок: основная логика скрипта (1).
     """Проверяет структуру ноутбука, @title, импорты и demo-графики CPU."""
+    # Начало кода функции main.
     if not NB_PATH.is_file():
         print("Нет файла", NB_PATH)
         return 1
@@ -31,6 +33,7 @@ def main() -> int:
         print("FAIL: metadata.accelerator must be GPU")
         return 1
 
+    # Участок: основная логика скрипта (2).
     code_cells = [c for c in nb["cells"] if c["cell_type"] == "code"]
     if not code_cells:
         print("FAIL: нет кодовых ячеек")
@@ -87,6 +90,7 @@ def main() -> int:
 
     import subprocess
 
+    # Участок: основная логика скрипта (3).
     check_docs = ROOT / "scripts" / "check_docs.py"
     rc = subprocess.run(
         [sys.executable, str(check_docs)],

@@ -14,7 +14,9 @@ PATCH_LEN = 8
 N_PASSES = 4
 
 
-def _patch_mask_tensor(batch: int, pass_id: int, n_patches: int, device) -> torch.Tensor:
+def _patch_mask_tensor(
+    batch: int, pass_id: int, n_patches: int, device
+) -> torch.Tensor:
     """Маска патчей: 0 — скрытый патч в проходе pass_id."""
     m = torch.ones(batch, n_patches, device=device, dtype=torch.float32)
     for i in range(n_patches):
@@ -40,7 +42,7 @@ def interleaved_scores_part(
     Возвращает:
         Массив score длины части ряда.
     """
-    # Четыре прохода с разными масками патчей; score точки берётся из «своего» прохода.
+    # Четыре прохода с масками; score точки из «своего» прохода.
     model.eval()
     if device is None:
         device = next(model.parameters()).device.type
@@ -70,7 +72,9 @@ def interleaved_scores_part(
             se = se[:, 0, :]
             for bi in range(bsz):
                 for t in range(seq_len):
-                    if (t // PATCH_LEN) % N_PASSES == pass_id and filled[bi, t] < 0.5:
+                    if (t // PATCH_LEN) % N_PASSES == pass_id and filled[
+                        bi, t
+                    ] < 0.5:
                         merged[bi, t] = se[bi, t]
                         filled[bi, t] = 1.0
         for i in range(bsz):

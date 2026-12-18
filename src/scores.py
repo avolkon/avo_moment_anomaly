@@ -21,6 +21,7 @@ def score_from_recon(
     Возвращает:
         Массив score той же длины, что x.
     """
+    # SE/AE — пошаговая ошибка реконструкции без подбора порога по тесту.
     if kind == "se":
         s = (x - x_hat) ** 2
     elif kind == "ae":
@@ -43,6 +44,7 @@ def threshold_from_val(val_scores: np.ndarray, rule: str = "max") -> float:
     Возвращает:
         Порог tau; на тесте аномалия при score >= tau.
     """
+    # Порог фиксируем по val, чтобы не подглядывать в тестовую аномалию.
     rules = {
         "max": lambda s: float(np.max(s)),
         "q999": lambda s: float(np.quantile(s, 0.999)),
@@ -54,7 +56,11 @@ def threshold_from_val(val_scores: np.ndarray, rule: str = "max") -> float:
     return rules[rule](val_scores)
 
 
-def window_mse_score(x: np.ndarray, x_hat: np.ndarray, win: int = 512) -> np.ndarray:
+def window_mse_score(
+    x: np.ndarray,
+    x_hat: np.ndarray,
+    win: int = 512,
+) -> np.ndarray:
     """MSE по скользящему окну, разнесённое на каждую точку.
 
     Параметры:

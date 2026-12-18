@@ -15,6 +15,7 @@ def fit_scaler(values: np.ndarray, fit_slice: slice) -> StandardScaler:
     Возвращает:
         Обученный StandardScaler.
     """
+    # Обучение только на fit — без статистики val/test (защита от утечки).
     scaler = StandardScaler()
     scaler.fit(values[fit_slice].reshape(-1, 1))
     return scaler

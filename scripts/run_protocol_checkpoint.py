@@ -15,6 +15,7 @@ from src.protocol_checkpoint import run_protocol_checkpoints
 
 def main() -> int:
     """CLI для таблицы контрольных точек протокола (варианты A/B)."""
+    # Начало кода функции main.
     parser = argparse.ArgumentParser()
     parser.add_argument("--model-size", default="large")
     parser.add_argument("--device", default="cpu")

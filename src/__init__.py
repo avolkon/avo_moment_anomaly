@@ -1,4 +1,4 @@
-"""Пакет пайплайна avo_moment_anomaly: данные UCR, MOMENT, бейзлайны и метрики."""
+"""Пакет пайплайна UCR+MOMENT: данные, бейзлайны, метрики."""
 
 from src.config import DEFAULT_CONFIG, PROJECT_ROOT, SEED
 

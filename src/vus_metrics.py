@@ -1,4 +1,4 @@
-"""VUS / range-AUC: пакет tsad или собственная реализация (Paparrizos et al. 2022)."""
+"""VUS / range-AUC: tsad или своя реализация (Paparrizos et al. 2022)."""
 
 from __future__ import annotations
 
@@ -36,7 +36,9 @@ def _sliding_range_auc(
     return float(np.mean(vals)) if vals else float("nan")
 
 
-def vus_roc(y_true: np.ndarray, scores: np.ndarray, max_window: int | None = None) -> float:
+def vus_roc(
+    y_true: np.ndarray, scores: np.ndarray, max_window: int | None = None
+) -> float:
     """VUS-ROC (range-AUC): медиана AUC по окнам до max_window."""
     try:
         from tsad.vus.metrics import get_range_vus_roc
@@ -48,7 +50,9 @@ def vus_roc(y_true: np.ndarray, scores: np.ndarray, max_window: int | None = Non
         return _sliding_range_auc(y_true, scores, w, "roc")
 
 
-def vus_pr(y_true: np.ndarray, scores: np.ndarray, max_window: int | None = None) -> float:
+def vus_pr(
+    y_true: np.ndarray, scores: np.ndarray, max_window: int | None = None
+) -> float:
     """VUS-PR (range-AUC-PR), если tsad недоступен — локальный range-AUC."""
     try:
         from tsad.vus.metrics import get_range_vus_pr

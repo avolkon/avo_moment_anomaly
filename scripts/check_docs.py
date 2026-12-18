@@ -55,7 +55,7 @@ def _count_body_source_lines(
         return 0
     start = node.body[0].lineno
     end = node.body[-1].end_lineno or node.body[-1].lineno
-    chunk = src.splitlines()[start - 1:end]
+    chunk = src.splitlines()[start - 1 : end]
     n = 0
     in_doc = False
     for line in chunk:
@@ -81,7 +81,7 @@ def _has_inner_comment(
         return True
     start = node.body[0].lineno
     end = node.body[-1].end_lineno or node.body[-1].lineno
-    for line in src.splitlines()[start - 1:end]:
+    for line in src.splitlines()[start - 1 : end]:
         s = line.strip()
         if s.startswith("#") and not s.startswith("# @title"):
             if STOP.search(s):
