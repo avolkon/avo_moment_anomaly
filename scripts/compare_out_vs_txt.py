@@ -14,15 +14,17 @@ from sklearn.preprocessing import StandardScaler
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT))
 
-from src.moment_model import load_moment_model
-from src.protocol_checkpoint import (
+from src.moment_model import load_moment_model  # noqa: E402
+from src.protocol_checkpoint import (  # noqa: E402
     TRAIN_END_MOMENT,
     ensure_out_file,
     pipeline_zero_shot_adj_best_f1,
 )
-from src.pipeline_main import prepare_series_context
-from src.repro import control_randomness
-from tests.reference_tutorial_replica import reference_adj_best_f1_on_test
+from src.pipeline_main import prepare_series_context  # noqa: E402
+from src.repro import control_randomness  # noqa: E402
+from tests.reference_tutorial_replica import (  # noqa: E402
+    reference_adj_best_f1_on_test,
+)
 
 OUT_PATH = (
     _ROOT
@@ -43,7 +45,6 @@ class DatasetPrep:
 
 
 def prep_moment_out_header0() -> DatasetPrep:
-    # Участок: логический блок (1).
     """Читает tutorial .out как pd.read_csv с header=0 (как momentfm)."""
     # Интерполяция пропусков и StandardScaler по train-префиксу momentfm.
     ensure_out_file()
@@ -66,9 +67,8 @@ def prep_moment_out_header0() -> DatasetPrep:
 
 
 def prep_ucr_txt_experiment() -> DatasetPrep:
-    # Участок: логический блок (1).
     """Берёт ряд 198 из официального UCR txt и протокольных сплитов."""
-    # Начало кода функции prep_ucr_txt_experiment.
+    # Эталонный путь данных: txt + scaler/split из pipeline_main.
     ctx = prepare_series_context(198, main_series=True)
     return DatasetPrep(
         "ucr_txt_experiment_split",
@@ -80,7 +80,6 @@ def prep_ucr_txt_experiment() -> DatasetPrep:
 
 
 def main() -> int:
-    # Участок: основная логика скрипта (1).
     """Сравнивает reference replica и наш pipeline для двух источников."""
     # Фиксированный сид и одна модель large на CPU.
     control_randomness(42)

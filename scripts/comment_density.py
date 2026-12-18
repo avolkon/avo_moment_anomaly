@@ -2,7 +2,31 @@
 # Считаем строки кода без docstring; # не входят в code, но в com.
 # Порог файла: len(comments) >= len(code)//10; иначе BAD.
 # Тело функции: при >=6 строк кода — минимум один # на ~10 строк.
-import ast, glob, io, sys, tokenize
+import ast, glob, io, re, sys, tokenize
+from collections import Counter
+
+_TEMPLATE = re.compile(
+    r"Участок|логический блок \(\d+\)|Начало кода функции|Проверка/шаг функции"
+)
+
+
+def _counting_comments(src: str) -> set[int]:
+    """Номера строк с #, засчитываемыми в метрику (без шаблонов и массовых дублей)."""
+    texts: dict[int, str] = {}
+    for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+        if tok.type == tokenize.COMMENT:
+            texts[tok.start[0]] = tok.string.lstrip("#").strip()
+    dup_keys = {t for t, n in Counter(texts.values()).items() if n >= 3}
+    # Шаблоны и копипаст ≥3 не раздувают метрику при чистке комментариев.
+    valid: set[int] = set()
+    for ln, text in texts.items():
+        if _TEMPLATE.search(text):
+            continue
+        if text in dup_keys:
+            continue
+        valid.add(ln)
+    return valid
+
 
 def code_lines(src):
     """Возвращает AST и множества номеров строк с кодом и комментариями."""
@@ -13,9 +37,12 @@ def code_lines(src):
            and isinstance(n.body[0], ast.Expr) and isinstance(getattr(n.body[0], 'value', None), ast.Constant) \
            and isinstance(n.body[0].value.value, str):
             doc.update(range(n.body[0].lineno, n.body[0].end_lineno + 1))
+    valid_com = _counting_comments(src)
     com = set(); code = set()
     for tok in tokenize.generate_tokens(io.StringIO(src).readline):
-        if tok.type == tokenize.COMMENT: com.add(tok.start[0])
+        if tok.type == tokenize.COMMENT:
+            if tok.start[0] in valid_com:
+                com.add(tok.start[0])
         elif tok.type not in (tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENDMARKER):
             for l in range(tok.start[0], tok.end[0] + 1):
                 if l not in doc: code.add(l)

@@ -14,7 +14,6 @@ from src.pipeline_main import run_baselines_main
 
 def main() -> int:
     """Запускает бейзлайны и печатает таблицу."""
-    # Проверка/шаг функции main.
     df = run_baselines_main()
     print(df.to_string(index=False))
     return 0

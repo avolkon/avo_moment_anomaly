@@ -19,7 +19,6 @@ from tests.reference_tutorial_replica import reference_adj_best_f1_on_test
 
 
 def main() -> int:
-    # Участок: основная логика скрипта (1).
     """Сверяет adj_best_f1 референса туториала с нашим pipeline на 198."""
     # Масштабирование ряда 198 и test с индекса 50 000.
     control_randomness(42)
@@ -31,7 +30,6 @@ def main() -> int:
     labels = s.labels
     test_sl = slice(50000, len(values))
 
-    # Участок: основная логика скрипта (2).
     model = load_moment_model("large", False, device)
     # Пара чисел: референс туториала и наш pipeline_zero_shot.
     ref = reference_adj_best_f1_on_test(

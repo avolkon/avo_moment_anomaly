@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -82,12 +83,12 @@ class LimitedWindowDataset(WindowDataset):
 def _ds(
     values, labels, sl, stride, dry_run: bool, limit_train: bool = False
 ) -> LimitedWindowDataset:
-    # Участок: логический блок (1).
     """Dry-run: укорачивает только fit; val/test без урезания."""
     if dry_run and limit_train:
         start = sl.start or 0
         end = min(sl.stop, start + 1024)
         sl = slice(start, end)
+    # Dry-run: два окна на fit, полные val/test для проверки форм протокола.
     mw = 2 if dry_run and limit_train else None
     return LimitedWindowDataset(values, labels, sl, stride, max_windows=mw)
 
@@ -103,7 +104,6 @@ def _moment_metrics(
     dry_run: bool,
     method_name: str,
 ) -> dict[str, Any]:
-    # Участок: логический блок (1).
     """Метрики MOMENT на val/test: score, tau=max(val), evaluate_scores."""
     # Инференс или заглушка score при dry_run
     if dry_run:
@@ -146,7 +146,6 @@ def run_full_pipeline(
     run_start_perf = time.perf_counter()
     run_start_utc = datetime.now(timezone.utc).isoformat()
 
-    # Участок: этап полного прогона (1).
     out_dir = RESULTS_DIR / "dry_run" if dry_run else RESULTS_DIR
     artifact_dir = out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -155,7 +154,10 @@ def run_full_pipeline(
         ensure_run_budget_summary_estimate(RESULTS_DIR)
         script = PROJECT_ROOT / "scripts" / "run_unit_tests.py"
         subprocess.run(
-            [sys.executable, str(script)], cwd=PROJECT_ROOT, check=True
+            [sys.executable, str(script)],
+            cwd=PROJECT_ROOT,
+            check=True,
+            env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
         )
     else:
         ensure_run_budget_summary_estimate(artifact_dir)
@@ -209,6 +211,7 @@ def run_full_pipeline(
     )
 
     # --- Выбор best baseline и оценка B0/B1/B2 на test ---
+    # Baseline выбирается по val; test только для отчёта метрик.
     t0 = time.perf_counter()
     set_context("baselines_main", 198)
     with timed("select_best_baseline"):
@@ -238,6 +241,7 @@ def run_full_pipeline(
     )
 
     # --- Кэш MOMENT: две копии весов ZS/FT ---
+    # Одна загрузка large: FT стартует от копии ZS без повторного download.
     t0 = time.perf_counter()
     set_context("moment_model_cache_init", 198)
     with timed("moment_model_cache_init"):
@@ -250,6 +254,7 @@ def run_full_pipeline(
     )
 
     # --- Zero-shot MOMENT на ряде 198 ---
+    # Порог tau=max(val SE); test не участвует в выборе порога.
     t0 = time.perf_counter()
     set_context("moment_zs_main", 198)
     with timed("moment_reset_zero_shot"):
@@ -271,6 +276,7 @@ def run_full_pipeline(
     )
 
     # --- Fine-tune головы и оценка FT на ряде 198 ---
+    # Fit только на train-префиксе fit; val для early-stop/порога.
     t0 = time.perf_counter()
     set_context("moment_ft_main", 198)
     with timed("moment_reset_for_finetune"):
@@ -316,6 +322,7 @@ def run_full_pipeline(
     df_main.to_csv(artifact_dir / "metrics_main.csv", index=False)
 
     # --- Панель: BB + ZS + FT для каждого series_id ---
+    # Восемь рядов манифеста: те же методы, но panel split (val=20% train).
     panel_rows: list[dict[str, Any]] = []
     # Для каждого ряда панели: BB, ZS и FT с теми же эпохами.
     for uid in panel_ids:
@@ -335,7 +342,6 @@ def run_full_pipeline(
         m_bb.update(series_id=uid, method=bb, is_bb=1)
         panel_rows.append(m_bb)
 
-        # Участок: этап полного прогона (2).
         pzs = cache.reset_zero_shot()
         mpzs = _moment_metrics(
             pzs,
@@ -388,6 +394,7 @@ def run_full_pipeline(
     df_panel.to_csv(artifact_dir / "metrics_panel.csv", index=False)
 
     # --- Статистика панели: Wilcoxon, Холм, LOO, дельты ---
+    # Попарные сравнения AUC-PR с поправкой Holm для таблиц significance.
     # Первичные парные тесты по AUC-PR и вспомогательные метрики.
     sig_rows = panel_paired_tests(df_panel, metric="auc_pr", bb_method=bb)
     for aux_metric in ("auc_roc", "adj_best_f1"):
@@ -401,7 +408,6 @@ def run_full_pipeline(
             )
         )
 
-    # Участок: этап полного прогона (3).
     per_series = panel_per_series_deltas(df_panel, bb, metric="auc_pr")
     per_series.to_csv(artifact_dir / "per_series_deltas.csv", index=False)
     loo_df = panel_leave_one_out(df_panel, bb, metric="auc_pr")
@@ -429,6 +435,7 @@ def run_full_pipeline(
     # sensitivity_loo: LOO + медианы per_series для отчёта.
 
     # --- Ряд 198: сохранение test score и auxiliary significance ---
+    # Score CSV на test для графиков ноутбука и BB-significance.
     test_sl = splits["test"]
     if not dry_run:
         from src.baselines import compute_baseline_scores
@@ -497,10 +504,9 @@ def run_full_pipeline(
     # Панель + ряд 198 auxiliary в одном significance.csv.
     df_sig.to_csv(artifact_dir / "significance.csv", index=False)
 
-    # Участок: этап полного прогона (4).
     def eval_fn(y, s, tau, adj_best_f1_value=None):
-        # Участок: логический блок (1).
         """Обёртка evaluate_scores с границами аномалии ряда 198."""
+        # event-метрики требуют глобальных границ аномалии и смещения test.
         return evaluate_scores(
             y,
             s,
@@ -510,7 +516,6 @@ def run_full_pipeline(
             adj_best_f1_value=adj_best_f1_value,
         )
 
-    # Участок: этап полного прогона (5).
     t0 = time.perf_counter()
     set_context("extended_section7", 198)
     ext_rows: list[dict] = []
@@ -549,6 +554,7 @@ def run_full_pipeline(
     )
 
     # --- Section 7 auxiliary (вне Холма) ---
+    # Варианты score/stride вне primary сетки; ошибки групп не валят прогон.
     t0 = time.perf_counter()
     from src.section7_auxiliary import run_section7_auxiliary
 
@@ -584,10 +590,10 @@ def run_full_pipeline(
     )
 
     # --- Сводка тайминга, бюджета и run_manifest ---
+    # manifest: версии, sha конфига, длительность этапов для воспроизводимости.
     actual_total = time.perf_counter() - run_start_perf
     run_end_utc = datetime.now(timezone.utc).isoformat()
 
-    # Участок: этап полного прогона (6).
     ops_path = artifact_dir / "full_run_timing_ops.csv"
     flush_append(ops_path)
     # Стадии прогона и покомпонентные операции в одном CSV.
@@ -617,7 +623,6 @@ def run_full_pipeline(
         results_dir=artifact_dir,
     )
 
-    # Участок: этап полного прогона (7).
     sha_end = verify_config_sha256(config)
     print("config_sha256 (end):", sha_end)
     if not dry_run:
@@ -629,7 +634,6 @@ def run_full_pipeline(
             results_dir=RESULTS_DIR,
         )
 
-    # Участок: этап полного прогона (8).
     # Словарь датафреймов для скрипта run_full_pipeline.py.
     return {
         "metrics_main": df_main,

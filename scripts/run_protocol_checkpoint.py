@@ -10,16 +10,16 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT))
 
-from src.protocol_checkpoint import run_protocol_checkpoints
+from src.protocol_checkpoint import run_protocol_checkpoints  # noqa: E402
 
 
 def main() -> int:
     """CLI для таблицы контрольных точек протокола (варианты A/B)."""
-    # Начало кода функции main.
     parser = argparse.ArgumentParser()
     parser.add_argument("--model-size", default="large")
     parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
+    # Таблица A/B для ручной сверки с butorial replica в CI/Colab.
     df = run_protocol_checkpoints(args.model_size, args.device)
     print(df.to_string(index=False))
     return 0

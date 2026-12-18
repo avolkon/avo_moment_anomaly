@@ -2,8 +2,6 @@
 """Смета полного прогона: trial T4 (GPU) и profile CPU (metrics)."""
 
 from __future__ import annotations
-from src.trial_budget import _round_budget_minutes, _window_counts
-from src.config import PANEL_SERIES_IDS, RESULTS_DIR
 
 import json
 import sys
@@ -14,6 +12,12 @@ import pandas as pd
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
+
+from src.config import PANEL_SERIES_IDS, RESULTS_DIR  # noqa: E402
+from src.trial_budget import (  # noqa: E402
+    _round_budget_minutes,
+    _window_counts,
+)
 
 
 def measure_baselines_seconds() -> float:

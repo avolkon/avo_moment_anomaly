@@ -2,31 +2,29 @@
 """Smoke-тест MOMENT: малый число окон на ряде 198 (CPU/GPU)."""
 
 from __future__ import annotations
-from src.windows import WindowDataset
-from src.scores import score_from_recon, threshold_from_val
-from src.repro import control_randomness, print_versions
-from src.pipeline_main import prepare_series_context
-from src.moment_model import load_moment_model, reconstruct_part
-from src.metrics import evaluate_scores
-from src.config import DEFAULT_CONFIG, RESULTS_DIR, SEQ_LEN
 
 import json
 import sys
 import time
+from pathlib import Path
 
 import torch
-
-from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from src.config import DEFAULT_CONFIG, RESULTS_DIR, SEQ_LEN  # noqa: E402
+from src.metrics import evaluate_scores  # noqa: E402
+from src.moment_model import load_moment_model, reconstruct_part  # noqa: E402
+from src.pipeline_main import prepare_series_context  # noqa: E402
+from src.repro import control_randomness, print_versions  # noqa: E402
+from src.scores import score_from_recon, threshold_from_val  # noqa: E402
+from src.windows import WindowDataset  # noqa: E402
+
 
 def main() -> int:
-    # Участок: основная логика скрипта (1).
     """Загружает модель, 3 окна test, считает метрики."""
-    # Начало кода функции main.
     control_randomness(42)
     print_versions()
     cfg = dict(DEFAULT_CONFIG)
@@ -36,7 +34,7 @@ def main() -> int:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"model_size={model_size} device={device}")
 
-    # Участок: основная логика скрипта (2).
+    # Ряд 198: те же split и scaler, что в полном прогоне.
     ctx = prepare_series_context(198, main_series=True)
     values = ctx["values"]
     labels = ctx["labels"]
@@ -45,11 +43,10 @@ def main() -> int:
 
     test_sl = splits["test"]
     test_len = test_sl.stop - test_sl.start
-    # только первые 3 окна: укороченная test-часть
+    # Укороченный test: три окна — быстрая проверка загрузки и infer.
     short_len = min(test_len, SEQ_LEN * 3)
     short_slice = slice(test_sl.start, test_sl.start + short_len)
 
-    # Участок: основная логика скрипта (3).
     t0 = time.perf_counter()
     try:
         model = load_moment_model(
@@ -65,7 +62,9 @@ def main() -> int:
         print(f"Smoke пропущен: {exc}")
         return 0
 
+    # Загрузка весов отдельно от infer — в JSON для оценки Colab-лимитов.
     load_s = time.perf_counter() - t0
+    # Val для порога max; укороченный test — три окна recon.
     val_ds = WindowDataset(values, labels, splits["val"], stride=512)
     short_test_ds = WindowDataset(values, labels, short_slice, stride=512)
 
@@ -76,12 +75,11 @@ def main() -> int:
     )
     infer_s = time.perf_counter() - t1
 
-    # Участок: основная логика скрипта (4).
+    # SE на val→tau, метрики на укороченном test без подбора порога по test.
     val_scores = score_from_recon(values[splits["val"]], val_recon)
     test_scores = score_from_recon(values[short_slice], test_recon)
     tau = threshold_from_val(val_scores, "max")
     test_y = labels[short_slice]
-    # Метрики на укороченном test с порогом val-max.
     metrics = evaluate_scores(
         test_y,
         test_scores,
@@ -90,7 +88,7 @@ def main() -> int:
         test_start=short_slice.start,
     )
 
-    # JSON smoke_moment.json со статусом и выборкой метрик.
+    # Успех: фиксируем wall-time и сэмпл AUC/F1 для регрессии в CI.
     out = {
         "status": "ok",
         "model_size": model_size,
@@ -103,6 +101,7 @@ def main() -> int:
             k: metrics[k] for k in ("auc_pr", "adj_best_f1", "tau")
         },
     }
+    # Артефакт для CI: время загрузки/инференса и выборка метрик.
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     with open(RESULTS_DIR / "smoke_moment.json", "w", encoding="utf-8") as fh:
         json.dump(out, fh, indent=2, default=float)

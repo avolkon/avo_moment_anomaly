@@ -21,24 +21,22 @@ from src.windows import WindowDataset, stitch_scores
 
 
 def _rolling_smooth(x: np.ndarray, window: int) -> np.ndarray:
-    # Участок: логический блок (1).
     """Скользящее среднее с каузальным окном (только прошлое)."""
-    # Начало кода функции _rolling_smooth.
     x = np.asarray(x, dtype=np.float64)
     out = np.zeros_like(x)
     for t in range(len(x)):
+        # Окно только в прошлое: сглаживание без утечки будущих точек test.
         seg = x[max(0, t - window + 1) : t + 1]
         out[t] = float(np.mean(seg))
     return out
 
 
 def causal_mad_normalize(scores: np.ndarray, window: int) -> np.ndarray:
-    # Участок: логический блок (1).
     """Каузальная нормализация: (s − median) / (1.4826·MAD)."""
-    # Начало кода функции causal_mad_normalize.
     s = np.asarray(scores, dtype=np.float64)
     out = np.zeros_like(s)
     for t in range(len(s)):
+        # MAD по каузальному окну: масштаб score сопоставим между рядами.
         seg = s[max(0, t - window + 1) : t + 1]
         med = float(np.median(seg))
         mad = float(np.median(np.abs(seg - med)))
@@ -51,17 +49,15 @@ def downsample_block(
     labels: np.ndarray,
     factor: int,
 ) -> tuple[np.ndarray, np.ndarray]:
-    # Участок: логический блок (1).
     """Даунсэмпл ×factor: среднее значений, метка блока = max."""
-    # Проверка/шаг функции downsample_block.
     n = len(values) // factor * factor
+    # Блок аномален, если хотя бы одна точка внутри блока помечена.
     v = values[:n].reshape(-1, factor).mean(axis=1)
     lab = labels[:n].reshape(-1, factor).max(axis=1)
     return v, lab
 
 
 def upsample_repeat(x: np.ndarray, factor: int, target_len: int) -> np.ndarray:
-    # Участок: логический блок (1).
     """Разворачивает ряд повтором; хвост дополняется последним значением."""
     # Размерности: повтор каждого значения factor раз и подгонка длины.
     x = np.asarray(x, dtype=np.float64).reshape(-1)
@@ -92,7 +88,6 @@ def align_scores_to_length(
     target_len: int,
     fill: str = "last",
 ) -> np.ndarray:
-    # Участок: логический блок (1).
     """Приводит score к длине меток (обрезка или дополнение хвоста)."""
     # Обрезка длинного ряда или паддинг хвоста константой.
     s = np.asarray(scores, dtype=np.float64).reshape(-1)
@@ -115,9 +110,7 @@ def align_scores_to_length(
 
 
 def assert_scores_match_labels(scores: np.ndarray, labels: np.ndarray) -> None:
-    # Участок: логический блок (1).
     """Проверка длины score и меток."""
-    # Начало кода функции assert_scores_match_labels.
     if len(scores) != len(labels):
         raise ValueError(
             "score and label must have the same length: "
@@ -132,18 +125,15 @@ def discord_scores(
     stride: int | None = None,
 ) -> np.ndarray:
     """Z-норм окон: расстояние до ближайшего соседа в train."""
-    # Начало кода функции discord_scores.
     if stride is None:
         stride = max(1, period // 2)
     period = max(2, int(period))
 
-    # Участок: логический блок (1).
     def _embed(series: np.ndarray) -> np.ndarray:
-        # Участок: логический блок (1).
         """Векторизация подпоследовательностей с Z-нормировкой по окну."""
-        # Начало кода функции _embed.
         vecs = []
         for start in range(0, len(series) - period + 1, stride):
+            # Z-норм внутри окна: сравниваем форму, а не абсолютный уровень.
             seg = series[start : start + period]
             seg = (seg - seg.mean()) / (seg.std() + 1e-8)
             vecs.append(seg)
@@ -178,7 +168,6 @@ def overlap_median_recon_scores(
     batch_size: int,
 ) -> np.ndarray:
     """Score SE при stride<512 и медиане реконструкций по точке."""
-    # Начало кода функции overlap_median_recon_scores.
     from torch.utils.data import DataLoader
 
     # Батчевый инференс и медианное сшивание окон в точечный score
@@ -217,12 +206,11 @@ def adj_best_f1_random_median(
     n_seeds: int,
     base_seed: int,
 ) -> float:
-    # Участок: логический блок (1).
     """Медиана adjbestf1 по случайным score (uniform)."""
-    # Начало кода функции adj_best_f1_random_median.
     n = len(y)
     vals = []
     for k in range(n_seeds):
+        # Случайный score даёт нижнюю оценку adj_best_f1 для калибровки.
         rng = np.random.default_rng(base_seed + k)
         s = rng.random(n)
         vals.append(adjbestf1(y, s))
@@ -236,7 +224,6 @@ def _aux_row(
     tau: float,
     extra: dict | None = None,
 ) -> dict:
-    # Участок: логический блок (1).
     """Строка extended/working с role=auxiliary и базовыми полями."""
     # Словарь метрик и опциональные поля extra.
     row = {
@@ -253,12 +240,12 @@ def _aux_row(
 
 def _write_group_csv(results_dir, group: str, rows: list[dict]) -> None:
     """Сохраняет extended_{group}.csv в каталог результатов."""
-    # Проверка/шаг функции _write_group_csv.
     from pathlib import Path
 
     import pandas as pd
 
     Path(results_dir).mkdir(parents=True, exist_ok=True)
+    # extended_{group}.csv — сырые строки auxiliary до Holm/BB.
     pd.DataFrame(rows).to_csv(
         Path(results_dir) / f"extended_{group}.csv", index=False
     )
@@ -271,12 +258,10 @@ def _log_aux_error(
     exc: BaseException,
 ) -> None:
     """Дописывает ошибку группы в aux_errors.json."""
-    # Начало кода функции _log_aux_error.
     import json
     import traceback
     from pathlib import Path
 
-    # Участок: логический блок (1).
     err = {
         "group": group,
         "error": str(exc),
@@ -285,6 +270,7 @@ def _log_aux_error(
     errors.append(err)
     # Единый JSON с накопленными ошибками групп auxiliary.
     path = Path(results_dir) / "aux_errors.json"
+    # failed_groups ускоряет разбор частично упавшего §7 в Colab.
     payload = {
         "errors": errors,
         "failed_groups": sorted({e["group"] for e in errors}),
@@ -310,7 +296,6 @@ def run_section7_auxiliary(
     dry_run: bool = False,
 ) -> dict:
     """Считает вспомогательные варианты раздела 7 и working_point."""
-    # Начало кода функции run_section7_auxiliary.
     import pandas as pd
 
     from src.pipeline_main import prepare_series_context
@@ -335,8 +320,8 @@ def run_section7_auxiliary(
     )
 
     period = estimate_period_acf(values[splits["fit"]], min_lag, max_lag)
+    # ACF-период задаёт окно period_smooth и discord на ряде 198.
 
-    # Участок: шаг auxiliary раздела 7 (1).
     working: List[dict] = []
     extended: Dict[str, List[dict]] = {
         "period_smooth": [],
@@ -352,7 +337,6 @@ def run_section7_auxiliary(
     errors: list[dict] = []
     failed_groups: list[str] = []
 
-    # Участок: шаг auxiliary раздела 7 (2).
     if dry_run:
         # Без модели: только пустые CSV working_point и extended.
         finalize_auxiliary_outputs(working, extended, results_dir)
@@ -367,11 +351,9 @@ def run_section7_auxiliary(
     val_ds = WindowDataset(values, labels, val_sl, STRIDE_EVAL)
     test_ds = WindowDataset(values, labels, test_sl, STRIDE_EVAL)
 
-    # Участок: шаг auxiliary раздела 7 (3).
     def safe_group(group: str, fn: Callable[[], None]) -> None:
-        # Участок: логический блок (1).
         """Группа auxiliary: ошибки логируются без остановки прогона."""
-        # Начало кода функции safe_group.
+        # Падение одной группы не отменяет остальные варианты §7.
         try:
             fn()
             _write_group_csv(results_dir, group, extended[group])
@@ -383,6 +365,7 @@ def run_section7_auxiliary(
     base_by_method: dict[str, dict] = {}
 
     # Базовый SE по val-max для ZS и FT (reference для auxiliary)
+    # Дальнейшие группы переиспользуют recon/модель из этой карты.
     for method_tag, model in (
         # Пара модель+тег: реконструкция val/test и порог max на val.
         ("MOMENT_large_zero_shot", model_zs),
@@ -426,9 +409,7 @@ def run_section7_auxiliary(
             )
         )
 
-    # Участок: шаг auxiliary раздела 7 (4).
     def _group_period_smooth() -> None:
-        # Участок: логический блок (1).
         """Сглаживание score окном ACF-периода и новый порог."""
         # Окно сглаживания не меньше оценённого периода ряда.
         sm_w = max(3, period)
@@ -451,9 +432,7 @@ def run_section7_auxiliary(
 
     safe_group("period_smooth", _group_period_smooth)
 
-    # Участок: шаг auxiliary раздела 7 (5).
     def _group_mad_norm() -> None:
-        # Участок: логический блок (1).
         """Каузальный MAD и подбор k по синтетическому val."""
         # MAD-норма и сетка k на синтетическом val для каждого метода.
         for method_tag, dat in base_by_method.items():
@@ -498,9 +477,8 @@ def run_section7_auxiliary(
 
     safe_group("mad_norm", _group_mad_norm)
 
-    # Участок: шаг auxiliary раздела 7 (6).
+    # event_prf1/adj_random: события и случайный baseline adj_best_f1.
     def _group_event_prf1() -> None:
-        # Участок: логический блок (1).
         """Событийные precision/recall/F1 при базовом tau."""
         # Событийные метрики при фиксированном tau с val-max.
         for method_tag, dat in base_by_method.items():
@@ -513,9 +491,7 @@ def run_section7_auxiliary(
 
     safe_group("event_prf1", _group_event_prf1)
 
-    # Участок: шаг auxiliary раздела 7 (7).
     def _group_adj_random() -> None:
-        # Участок: логический блок (1).
         """Сравнение adj_best_f1 с медианой по случайным score."""
         # Случайные uniform score как нижняя оценка adj_best_f1.
         for method_tag, dat in base_by_method.items():
@@ -533,9 +509,7 @@ def run_section7_auxiliary(
 
     safe_group("adj_random", _group_adj_random)
 
-    # Участок: шаг auxiliary раздела 7 (8).
     def _group_vus() -> None:
-        # Участок: логический блок (1).
         """Метрики VUS-ROC и VUS-PR на test score."""
         # Интегральные VUS-метрики по непрерывному score на test.
         for method_tag, dat in base_by_method.items():
@@ -557,9 +531,7 @@ def run_section7_auxiliary(
 
     safe_group("vus", _group_vus)
 
-    # Участок: шаг auxiliary раздела 7 (9).
     def _group_overlap_stride128() -> None:
-        # Участок: логический блок (1).
         """Перекрывающиеся окна со stride=128 и медианная реконструкция."""
         # Мелкий stride: медиана реконструкций на val и test.
         for method_tag, dat in base_by_method.items():
@@ -585,6 +557,7 @@ def run_section7_auxiliary(
             )
             assert_scores_match_labels(test_ov, test_y)
             tau_ov = threshold_from_val(val_ov, "max")
+            # Tau с overlap-val, метрики на overlap-test той же длины.
             m_ov = evaluate_fn(test_y, test_ov, tau_ov)
             extended["overlap_stride128"].append(
                 _aux_row(
@@ -603,9 +576,7 @@ def run_section7_auxiliary(
         Path(results_dir) / "working_point.csv", index=False
     )
 
-    # Участок: шаг auxiliary раздела 7 (10).
     def _group_downsample_x10() -> None:
-        # Участок: логический блок (1).
         """Даунсэмпл ×10, ZS SE и апсэмпл score на исходную длину test."""
         # Ряд ×10 короче: пересчёт сплитов и zero-shot SE на test.
         v_ds, lab_ds = downsample_block(values, labels, ds_factor)
@@ -653,9 +624,7 @@ def run_section7_auxiliary(
 
     safe_group("downsample_x10", _group_downsample_x10)
 
-    # Участок: шаг auxiliary раздела 7 (11).
     def _group_discord() -> None:
-        # Участок: логический блок (1).
         """Discord NN на даунсэмпле: ряд 198 и панель."""
         # Эталон discord на ряде 198 в координатах даунсэмпла.
         train_raw = values[splits["fit"]]
@@ -691,6 +660,7 @@ def run_section7_auxiliary(
         for uid in panel_series_ids:
             if int(uid) == 198:
                 continue
+            # Panel split: discord только на test-префиксе каждого uid.
             pctx = prepare_series_context(uid, main_series=False)
             pv, plab, ps = pctx["values"], pctx["labels"], pctx["splits"]
             tr_d, _ = downsample_block(
@@ -742,10 +712,8 @@ def enrich_working_point_section7(
     selected_rows: list[dict],
 ) -> None:
     """Добавляет выбранную рабочую точку раздела 7 и подписи к baseline SE."""
-    # Начало кода функции enrich_working_point_section7.
     import pandas as pd
 
-    # Участок: логический блок (1).
     path = Path(results_dir) / "working_point.csv"
     if not path.exists():
         return
@@ -763,6 +731,7 @@ def enrich_working_point_section7(
     # Строки первичного выбора раздела 7 из extended_selected.
     extras = []
     for row in selected_rows:
+        # Перенос победителя сетки score×порог в человекочитаемый CSV.
         extras.append(
             {
                 "variant": "section7_selected_working_point",
@@ -793,12 +762,10 @@ def finalize_auxiliary_outputs(
     results_dir,
 ) -> "pd.DataFrame":
     """Сводный extended_auxiliary.csv и обновление working_point."""
-    # Начало кода функции finalize_auxiliary_outputs.
     from pathlib import Path
 
     import pandas as pd
 
-    # Участок: логический блок (1).
     results_dir = Path(results_dir)
     results_dir.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(working).to_csv(
@@ -812,5 +779,6 @@ def finalize_auxiliary_outputs(
             row["aux_group"] = key
             ext_rows.append(row)
     ext = pd.DataFrame(ext_rows)
+    # Один файл для сверки всех auxiliary-групп вне primary pipeline.
     ext.to_csv(results_dir / "extended_auxiliary.csv", index=False)
     return ext

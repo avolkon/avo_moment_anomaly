@@ -2,7 +2,8 @@
 # flake8: noqa: E501
 """Сборка notebooks/avo_moment_anomaly_UCR.ipynb из шаблонов ячеек."""
 
-# Генератор ноутбука: markdown/code-ячейки в Python, SETUP_CODE — первая code-ячейка.
+# Генератор ноутбука: ячейки в Python; SETUP_CODE дублирует runtime Colab.
+# Пересборка нужна только при изменении встроенного кода или SETUP_CODE.
 from __future__ import annotations
 
 import json
@@ -10,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "notebooks" / "avo_moment_anomaly_UCR.ipynb"
+# Ветка прошивается в SETUP_CODE для git clone в Colab.
 BRANCH = "cursor/stage-a-src-and-scripts-de65"
 
 SETUP_CODE = (
@@ -133,9 +135,8 @@ print("config_sha256 (начало):", SHA_START)
 
 
 def md_cell(text: str) -> dict:
-    # Участок: логический блок (1).
     """Формирует словарь markdown-ячейки ноутбука."""
-    # Начало кода функции md_cell.
+    # nbformat ожидает source как список строк с переводами строк.
     return {
         "cell_type": "markdown",
         "metadata": {},
@@ -144,9 +145,8 @@ def md_cell(text: str) -> dict:
 
 
 def code_cell(text: str) -> dict:
-    # Участок: логический блок (1).
     """Формирует словарь кодовой ячейки ноутбука."""
-    # Начало кода функции code_cell.
+    # execution_count=None: ноутбук генерируется без сохранённого вывода.
     lines = text.strip("\n").split("\n")
     return {
         "cell_type": "code",
@@ -159,10 +159,9 @@ def code_cell(text: str) -> dict:
 
 def build() -> dict:
     """Собирает список ячеек сдаточного ноутбука без setup-блока."""
-    # Начало кода функции build.
+    # Порядок ячеек совпадает с оглавлением отчёта (разделы 1–8).
     cells = []
 
-    # Участок: шаблон ячейки ноутбука (1).
     cells.append(
         md_cell(
             "# Обнаружение аномалий в UCR Anomaly Archive с MOMENT\n\n"
@@ -173,6 +172,7 @@ def build() -> dict:
     )
 
     # --- Раздел 1 ---
+    # Markdown+код: читатель видит сплиты до запуска моделей.
     cells.append(
         md_cell(
             "## 1. EDA и постановка задачи\n\n"
@@ -181,7 +181,7 @@ def build() -> dict:
             "40 000–50 000 / 50 000–конец; для панели val — последние 20 % train-префикса."
         )
     )
-    # Ячейка ноутбука №1 в списке cells.
+    # Первая кодовая ячейка после setup — только @title, без import.
     cells.append(
         code_cell(
             "# @title Таблица EDA по 8 рядам\n"
@@ -234,6 +234,7 @@ def build() -> dict:
     )
 
     # --- Раздел 2 ---
+    # Демо-графики CPU: ноутбук валидируется без GPU на CI.
     cells.append(
         md_cell(
             "## 2. Окна 512 и контрольная точка\n\n"
@@ -298,6 +299,7 @@ def build() -> dict:
     )
 
     # --- Полный прогон ---
+    # Одна ячейка run_full_pipeline как в Colab (GPU), dry_run только в CLI.
     cells.append(
         md_cell(
             "## Запуск полного эксперимента\n\n"
@@ -319,8 +321,8 @@ def build() -> dict:
         )
     )
 
-    # Участок: шаблон ячейки ноутбука (2).
     # --- 3 ---
+    # Бейзлайны и панель: таблицы из results/ после прогона.
     # Ячейка ноутбука №10 в списке cells.
     cells.append(
         md_cell(
@@ -371,8 +373,8 @@ def build() -> dict:
         )
     )
 
-    # Участок: шаблон ячейки ноутбука (3).
     # --- 4 ---
+    # MOMENT: реконструкции окон и кривые score на test 198.
     # Ячейка ноутбука №14 в списке cells.
     cells.append(
         md_cell(
@@ -429,8 +431,8 @@ def build() -> dict:
         )
     )
 
-    # Участок: шаблон ячейки ноутбука (4).
     # --- 5 ---
+    # Рабочая точка и extended: читает working_point/extended_selected.
     # Ячейка ноутбука №18 в списке cells.
     cells.append(
         md_cell(
@@ -492,8 +494,8 @@ def build() -> dict:
         )
     )
 
-    # Участок: шаблон ячейки ноутбука (5).
     # --- 6 ---
+    # Статистика панели: Wilcoxon/Holm из significance_panel.csv.
     # Ячейка ноутбука №23 в списке cells.
     cells.append(
         md_cell(
@@ -534,8 +536,8 @@ def build() -> dict:
         )
     )
 
-    # Участок: шаблон ячейки ноутбука (6).
     # --- 7 ---
+    # Auxiliary §7: отдельные графики без смешения с primary выбором.
     # Ячейка ноутбука №26 в списке cells.
     cells.append(
         md_cell(
@@ -589,8 +591,8 @@ def build() -> dict:
         )
     )
 
-    # Участок: шаблон ячейки ноутбука (7).
     # --- 8 ---
+    # Заключение и ссылки на артефакты results/ для проверяющего.
     # Ячейка ноутбука №30 в списке cells.
     cells.append(
         md_cell(
@@ -626,7 +628,7 @@ def build() -> dict:
             'print("config_sha256:", manifest.get("config_sha256"))'
         )
     )
-    # Ячейка ноутбука №32 в списке cells.
+    # Финальный markdown без кода — выводы для рецензента.
     cells.append(
         md_cell(
             "### Итоговые выводы и ограничения\n\n"
@@ -650,7 +652,7 @@ def build() -> dict:
         )
     )
 
-    # Участок: шаблон ячейки ноутбука (8).
+    # Метаданные GPU обязательны для validate_notebook перед коммитом.
     return {
         "nbformat": 4,
         "nbformat_minor": 5,
@@ -669,14 +671,12 @@ def build() -> dict:
 
 
 def main() -> int:
-    # Участок: основная логика скрипта (1).
     """Записывает ноутбук на диск, вставляя setup после заголовка."""
-    # Начало кода функции main.
     nb = build()
     first_code = (
         nb["cells"][1] if nb["cells"][0]["cell_type"] == "markdown" else None
     )
-    # insert setup as second cell after title
+    # SETUP_CODE — единственная ячейка с import src; вставляется после титула.
     setup = code_cell(SETUP_CODE)
     nb["cells"].insert(1, setup)
     OUT.parent.mkdir(parents=True, exist_ok=True)

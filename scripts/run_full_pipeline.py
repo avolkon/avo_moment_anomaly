@@ -22,9 +22,7 @@ pd.set_option("display.width", 200)
 
 
 def print_tables(dfs: dict) -> None:
-    # Участок: логический блок (1).
     """Печатает все итоговые таблицы без обрезки."""
-    # Начало кода функции print_tables.
     for name, df in dfs.items():
         print("\n" + "=" * 72)
         print(name)
@@ -33,9 +31,7 @@ def print_tables(dfs: dict) -> None:
 
 
 def main() -> int:
-    # Участок: основная логика скрипта (1).
     """CLI: загрузка конфига и запуск run_full_pipeline с печатью таблиц."""
-    # Начало кода функции main.
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--config", default=str(RESULTS_DIR / "run_config.json")
