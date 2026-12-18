@@ -23,6 +23,7 @@ try:
 except ImportError:
 
     def _f1_score_pa(predict, actual):
+        """F1 с бинарными предсказаниями после point-adjustment (fallback)."""
         tp = np.sum(predict * actual)
         fp = np.sum(predict * (1 - actual))
         fn = np.sum((1 - predict) * actual)
@@ -33,6 +34,7 @@ except ImportError:
     def adjust_predicts(score, label, threshold=None, pred=None, calc_latency=False):
         """Локальная копия point-adjustment из momentfm (fallback)."""
         score = np.asarray(score)
+        # Расширение предсказаний назад по сегменту истинной аномалии
         label = np.asarray(label)
         if pred is None:
             predict = score < threshold
@@ -82,6 +84,7 @@ def _point_metrics(y: np.ndarray, pred: np.ndarray) -> dict[str, float]:
 def _pa_metrics(y: np.ndarray, s: np.ndarray, tau: float) -> dict[str, float]:
     """Метрики с point-adjustment при пороге tau."""
     y_pred = (s >= tau).astype(np.int64)
+    # Point-adjust и ручной расчёт precision/recall/F1
     y_adj = adjust_predicts(
         score=s,
         label=(y > 0).astype(np.float64),
@@ -125,6 +128,7 @@ def evaluate_scores(
     y = np.asarray(y).astype(np.int64)
     s = np.asarray(s).astype(np.float64)
 
+    # Пороговая бинаризация и adjbestf1 (или значение из сетки)
     pred = (s >= tau).astype(np.int64)
     if adj_best_f1_value is not None:
         adj = float(adj_best_f1_value)
@@ -137,6 +141,7 @@ def evaluate_scores(
         **_point_metrics(y, pred),
     }
 
+    # Кривые ранжирования и UCR-hit по пику score
     if len(np.unique(y)) > 1:
         out["auc_roc"] = float(roc_auc_score(y, s))
         out["auc_pr"] = float(average_precision_score(y, s))

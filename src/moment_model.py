@@ -27,6 +27,7 @@ class MomentModelCache:
     """Две модели (ZS/FT) загружаются один раз; сброс весов через state_dict."""
 
     def __init__(self, model_size: str = "large", device: str | None = None):
+        """Загружает пары ZS/FT и сохраняет снимок предобученных весов."""
         self.model_size = model_size
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.model_zs = load_moment_model(model_size, finetune=False, device=self.device)
@@ -77,6 +78,7 @@ def load_moment_model(
     """
     from momentfm import MOMENTPipeline
 
+    # from_pretrained с заморозкой тела при finetune
     model_id = resolve_model_id(model_size)
     kwargs: dict[str, Any] = {"task_name": "reconstruction"}
     if finetune:
@@ -131,6 +133,7 @@ def reconstruct_part(
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False)
     recon_windows: List[np.ndarray] = []
 
+    # Прогон батчей и сбор окон реконструкции
     with timed("moment_infer_batches", n_windows=len(dataset), batch_size=batch_size):
         for batch in loader:
             if len(batch) == 4:
@@ -267,6 +270,7 @@ def finetune_head(
     patience_left = cfg.patience
     history: List[dict] = []
 
+    # Цикл эпох: masked MSE на fit, val-MSE для early stopping
     for epoch in range(cfg.max_epochs):
         model.train()
         train_losses = []
@@ -289,6 +293,7 @@ def finetune_head(
                 optimizer.step()
                 train_losses.append(float(loss.detach().cpu()))
 
+        # Валидация: полная реконструкция val без маски
         model.eval()
         with timed("finetune_val_recon", epoch=epoch + 1, n_val_windows=len(val_ds)):
             with torch.no_grad():
@@ -307,6 +312,7 @@ def finetune_head(
         )
         print(f"Эпоха {epoch + 1}: train_loss={train_mse:.6f} val_mse={val_mse:.6f}")
 
+        # Сохранение лучшего чекпоинта и счётчик patience
         if val_mse < best_val - 1e-8:
             best_val = val_mse
             best_epoch = epoch + 1

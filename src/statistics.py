@@ -50,6 +50,7 @@ def bootstrap_mean_delta(
 
 
 def _ci_excludes_zero(ci_low: float, ci_high: float) -> bool:
+    """True, если 95% ДИ не пересекает ноль (односторонняя значимость дельты)."""
     return (ci_low > 0) or (ci_high < 0)
 
 
@@ -64,6 +65,7 @@ def _paired_row(
     holm_p: float | None = None,
 ) -> dict[str, Any]:
     """Одна строка significance с флагами значимости."""
+    # Вилкоксон по парным дельтам и бутстрэп среднего
     try:
         res = wilcoxon(delta, alternative="two-sided", zero_method="wilcox")
         p = float(res.pvalue)
@@ -113,6 +115,7 @@ def panel_paired_tests(
             ("FT_vs_BB", "MOMENT_large_head_ft", None),
         ]
 
+    # Автовыбор best baseline, если не передан явно
     if bb_method is None and "is_bb" in df_panel.columns:
         bb_rows = df_panel.loc[df_panel["is_bb"] == 1, "method"]
         if len(bb_rows):
@@ -120,6 +123,7 @@ def panel_paired_tests(
 
     primary_rows = []
     raw_p = []
+    # Парные дельты по series_id для каждого сравнения
     for comp_name, method_hi, method_lo in comparisons:
         pivot = df_panel.pivot(index="series_id", columns="method", values=metric)
         if method_lo is None:
@@ -134,6 +138,7 @@ def panel_paired_tests(
         boot = bootstrap_mean_delta(delta, seed=seed)
         primary_rows.append((comp_name, delta, p, boot))
 
+    # Поправка Холма только для primary-семейства
     if apply_holm and role == "primary":
         holm_p = holm_correction([p if not np.isnan(p) else 1.0 for p in raw_p], alpha)
     else:
@@ -162,6 +167,7 @@ def panel_per_series_deltas(
 ) -> pd.DataFrame:
     """Дельты метрики по каждому ряду панели для primary-сравнений."""
     rows = []
+    # FT−ZS и FT−BB по каждому series_id
     for comp, hi, lo in (
         ("FT_vs_ZS", "MOMENT_large_head_ft", "MOMENT_large_zero_shot"),
         ("FT_vs_BB", "MOMENT_large_head_ft", bb_method),
@@ -189,6 +195,7 @@ def panel_leave_one_out(
 ) -> pd.DataFrame:
     """Leave-one-series-out для primary-сравнений (auxiliary)."""
     rows = []
+    # Для каждого исключённого ряда — те же парные тесты на оставшихся 7
     series_ids = sorted(df_panel["series_id"].unique())
     for leave in series_ids:
         sub = df_panel[df_panel["series_id"] != leave]
@@ -250,11 +257,13 @@ def paired_window_bootstrap(
     norm_idx = np.where(win_labels == 0)[0]
 
     def metric_from_windows(win_ids):
+        """Считает метрику на объединении точек выбранных окон."""
         pts = np.zeros(len(y), dtype=bool)
         for wid in win_ids:
             pts |= window_owners == unique_wins[wid]
         return metric_fn(y[pts], s_a[pts]), metric_fn(y[pts], s_b[pts])
 
+    # Стратифицированная ресемплировка окон с аномалиями и без
     deltas = []
     for _ in range(n_boot):
         ba = rng.choice(anom_idx, size=len(anom_idx), replace=True) if len(anom_idx) else np.array([], dtype=int)
@@ -300,15 +309,18 @@ def series_198_auxiliary_rows(
     rows = []
 
     def ap(y, s):
+        """Average precision; nan при одном классе в y."""
         if len(np.unique(y)) < 2:
             return float("nan")
         return float(average_precision_score(y, s))
 
     def roc(y, s):
+        """ROC-AUC; nan при одном классе в y."""
         if len(np.unique(y)) < 2:
             return float("nan")
         return float(roc_auc_score(y, s))
 
+    # Бутстрэп по окнам для AUC-PR и AUC-ROC на ряду 198
     for comp, sa, sb in (
         ("FT_vs_ZS", test_scores_ft, test_scores_zs),
         ("FT_vs_BB", test_scores_ft, test_scores_bb),
@@ -339,6 +351,7 @@ def series_198_auxiliary_rows(
                 }
             )
 
+    # Дополнительно: Wilcoxon по MSE реконструкции на нормальных окнах test
     test_x = values[test_sl]
     mse_zs = []
     mse_ft = []

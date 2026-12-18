@@ -60,11 +60,13 @@ class LimitedWindowDataset(WindowDataset):
     """Ограничение числа окон для dry-run."""
 
     def __init__(self, *args, max_windows: int | None = None, **kwargs):
+        """Наследует WindowDataset; опционально обрезает список starts."""
         super().__init__(*args, **kwargs)
         if max_windows is not None and len(self.starts) > max_windows:
             self.starts = self.starts[:max_windows]
 
     def __len__(self) -> int:
+        """Число окон после возможного урезания для dry-run."""
         return len(self.starts)
 
 
@@ -92,6 +94,8 @@ def _moment_metrics(
     dry_run: bool,
     method_name: str,
 ) -> dict[str, Any]:
+    """Метрики MOMENT на val/test: score, tau=max(val), evaluate_scores."""
+    # Инференс или заглушка score при dry_run
     if dry_run:
         rng = np.random.default_rng(abs(method_name.__hash__()) % 2**31)
         val_scores = rng.random(splits["val"].stop - splits["val"].start)
@@ -126,6 +130,7 @@ def run_full_pipeline(
     dry_run: bool = False,
 ) -> dict[str, pd.DataFrame]:
     """Полный прогон с сохранением артефактов в results/."""
+    # --- Старт прогона: каталоги, очистка results, юнит-тесты ---
     run_start_perf = time.perf_counter()
     run_start_utc = datetime.now(timezone.utc).isoformat()
 
@@ -140,12 +145,14 @@ def run_full_pipeline(
     else:
         ensure_run_budget_summary_estimate(artifact_dir)
 
+    # --- Воспроизводимость, SHA конфига, тайминг ---
     control_randomness(config["seed"])
     sha = verify_config_sha256(config)
     print("config_sha256 (start):", sha)
     reset(clear=True)
     set_context("protocol_checkpoint", 198)
 
+    # --- Устройство, размер модели и бюджет эпох ---
     model_size = config.get("MODEL_SIZE", config.get("model_size", "large"))
     if dry_run or not torch.cuda.is_available():
         model_size = "small"
@@ -158,6 +165,7 @@ def run_full_pipeline(
     batch_inf = int(config.get("inference_batch_size", 32))
     batch_ft = int(config.get("finetune_batch_size", 16))
 
+    # --- Протокольные чекпоинты (контроль A/B до основного прогона) ---
     with timed("protocol_checkpoint_ab"):
         df_proto = run_protocol_checkpoints(
             model_size="small" if dry_run else model_size,
@@ -172,6 +180,7 @@ def run_full_pipeline(
     timing_rows: list[dict[str, Any]] = []
     metrics_main_rows: list[dict[str, Any]] = []
 
+    # --- Основной ряд 198: контекст данных ---
     ctx = prepare_series_context(198, main_series=True)
     series, values, labels, splits = (
         ctx["series"],
@@ -180,6 +189,7 @@ def run_full_pipeline(
         ctx["splits"],
     )
 
+    # --- Выбор best baseline и оценка B0/B1/B2 на test ---
     t0 = time.perf_counter()
     set_context("baselines_main", 198)
     with timed("select_best_baseline"):
@@ -205,6 +215,7 @@ def run_full_pipeline(
         metrics_main_rows.append(m)
     timing_rows.append({"stage": "baselines_main", "seconds": time.perf_counter() - t0})
 
+    # --- Кэш MOMENT: две копии весов ZS/FT ---
     t0 = time.perf_counter()
     set_context("moment_model_cache_init", 198)
     with timed("moment_model_cache_init"):
@@ -213,6 +224,7 @@ def run_full_pipeline(
         {"stage": "moment_model_cache_init", "seconds": time.perf_counter() - t0}
     )
 
+    # --- Zero-shot MOMENT на ряде 198 ---
     t0 = time.perf_counter()
     set_context("moment_zs_main", 198)
     with timed("moment_reset_zero_shot"):
@@ -224,6 +236,7 @@ def run_full_pipeline(
     metrics_main_rows.append(m_zs)
     timing_rows.append({"stage": "moment_zs_main", "seconds": time.perf_counter() - t0})
 
+    # --- Fine-tune головы и оценка FT на ряде 198 ---
     t0 = time.perf_counter()
     set_context("moment_ft_main", 198)
     with timed("moment_reset_for_finetune"):
@@ -248,6 +261,7 @@ def run_full_pipeline(
     df_main = pd.DataFrame(metrics_main_rows)
     df_main.to_csv(artifact_dir / "metrics_main.csv", index=False)
 
+    # --- Панель: BB + ZS + FT для каждого series_id ---
     panel_rows: list[dict[str, Any]] = []
     for uid in panel_ids:
         t_series = time.perf_counter()
@@ -290,6 +304,7 @@ def run_full_pipeline(
     df_panel = pd.DataFrame(panel_rows)
     df_panel.to_csv(artifact_dir / "metrics_panel.csv", index=False)
 
+    # --- Статистика панели: Wilcoxon, Холм, LOO, дельты ---
     sig_rows = panel_paired_tests(df_panel, metric="auc_pr", bb_method=bb)
     for aux_metric in ("auc_roc", "adj_best_f1"):
         sig_rows.extend(
@@ -326,6 +341,7 @@ def run_full_pipeline(
     loo_out = pd.concat([loo_df, pd.DataFrame(median_rows)], ignore_index=True)
     loo_out.to_csv(artifact_dir / "sensitivity_loo.csv", index=False)
 
+    # --- Ряд 198: сохранение test score и auxiliary significance ---
     test_sl = splits["test"]
     if not dry_run:
         from src.baselines import compute_baseline_scores
@@ -379,9 +395,11 @@ def run_full_pipeline(
         )
 
     df_sig = pd.DataFrame(sig_rows)
+    # --- Раздел 7: extended score/threshold и eval_fn для auxiliary ---
     df_sig.to_csv(artifact_dir / "significance.csv", index=False)
 
     def eval_fn(y, s, tau, adj_best_f1_value=None):
+        """Обёртка evaluate_scores с границами аномалии ряда 198."""
         return evaluate_scores(
             y,
             s,
@@ -418,6 +436,7 @@ def run_full_pipeline(
         )
     timing_rows.append({"stage": "extended_section7", "seconds": time.perf_counter() - t0})
 
+    # --- Section 7 auxiliary (вне Холма) ---
     t0 = time.perf_counter()
     from src.section7_auxiliary import run_section7_auxiliary
 
@@ -448,6 +467,7 @@ def run_full_pipeline(
         enrich_working_point_section7(artifact_dir, selected_rows)
     timing_rows.append({"stage": "section7_auxiliary", "seconds": time.perf_counter() - t0})
 
+    # --- Сводка тайминга, бюджета и run_manifest ---
     actual_total = time.perf_counter() - run_start_perf
     run_end_utc = datetime.now(timezone.utc).isoformat()
 

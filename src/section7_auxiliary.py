@@ -56,6 +56,7 @@ def downsample_block(
 def upsample_repeat(x: np.ndarray, factor: int, target_len: int) -> np.ndarray:
     """Разворачивает ряд повтором; хвост дополняется последним значением до target_len."""
     x = np.asarray(x, dtype=np.float64).reshape(-1)
+    # Проверки аргументов и краевые случаи длины
     if factor < 1:
         raise ValueError("factor должен быть >= 1")
     if target_len < 0:
@@ -116,6 +117,7 @@ def discord_scores(
     period = max(2, int(period))
 
     def _embed(series: np.ndarray) -> np.ndarray:
+        """Векторизация подпоследовательностей с Z-нормировкой по окну."""
         vecs = []
         for start in range(0, len(series) - period + 1, stride):
             seg = series[start : start + period]
@@ -123,6 +125,7 @@ def discord_scores(
             vecs.append(seg)
         return np.stack(vecs, axis=0) if vecs else np.zeros((0, period))
 
+    # Библиотека эталонных окон train и сканирование test
     lib = _embed(train)
     if lib.shape[0] == 0:
         return np.zeros(len(test), dtype=np.float64)
@@ -149,6 +152,7 @@ def overlap_median_recon_scores(
     """Score SE при stride<512 и медиане реконструкций по точке."""
     from torch.utils.data import DataLoader
 
+    # Батчевый инференс и медианное сшивание окон в точечный score
     ds = WindowDataset(values, labels, part_slice, stride)
     x = values[part_slice]
     length = len(x)
@@ -199,6 +203,7 @@ def _aux_row(
     tau: float,
     extra: dict | None = None,
 ) -> dict:
+    """Строка extended/working с role=auxiliary и базовыми полями."""
     row = {
         "variant": variant,
         "method": method,
@@ -212,6 +217,7 @@ def _aux_row(
 
 
 def _write_group_csv(results_dir, group: str, rows: list[dict]) -> None:
+    """Сохраняет extended_{group}.csv в каталог результатов."""
     from pathlib import Path
 
     import pandas as pd
@@ -226,6 +232,7 @@ def _log_aux_error(
     group: str,
     exc: BaseException,
 ) -> None:
+    """Дописывает ошибку группы в aux_errors.json."""
     import json
     import traceback
     from pathlib import Path
@@ -261,6 +268,7 @@ def run_section7_auxiliary(
 
     from src.pipeline_main import prepare_series_context
 
+    # Параметры auxiliary из конфига и подготовка синтетического val
     aux_cfg = config.get("section7_auxiliary", {})
     min_lag = int(aux_cfg.get("acf_min_lag", 10))
     max_lag = int(aux_cfg.get("acf_max_lag", 5000))
@@ -306,6 +314,7 @@ def run_section7_auxiliary(
     test_ds = WindowDataset(values, labels, test_sl, STRIDE_EVAL)
 
     def safe_group(group: str, fn: Callable[[], None]) -> None:
+        """Выполняет группу; при ошибке логирует без прерывания всего прогона."""
         try:
             fn()
             _write_group_csv(results_dir, group, extended[group])
@@ -316,6 +325,7 @@ def run_section7_auxiliary(
 
     base_by_method: dict[str, dict] = {}
 
+    # Базовый SE по val-max для ZS и FT (reference для auxiliary)
     for method_tag, model in (
         ("MOMENT_large_zero_shot", model_zs),
         ("MOMENT_large_head_ft", model_ft),
@@ -351,7 +361,9 @@ def run_section7_auxiliary(
         )
 
     def _group_period_smooth() -> None:
+        """Сглаживание score окном ACF-периода и новый порог."""
         sm_w = max(3, period)
+        # Порог и метрики на сглаженных val/test score
         for method_tag, dat in base_by_method.items():
             val_se, test_se = dat["val_se"], dat["test_se"]
             test_sm = _rolling_smooth(test_se, sm_w)
@@ -371,6 +383,7 @@ def run_section7_auxiliary(
     safe_group("period_smooth", _group_period_smooth)
 
     def _group_mad_norm() -> None:
+        """Каузальный MAD и подбор k по синтетическому val."""
         for method_tag, dat in base_by_method.items():
             model = dat["model"]
             val_se, test_se = dat["val_se"], dat["test_se"]
@@ -388,6 +401,7 @@ def run_section7_auxiliary(
                 "se",
             )
             syn_mad = causal_mad_normalize(values_syn_val_se, mad_w)
+            # Перебор k по F1 на синтетическом val с MAD-нормировкой
             best_k, best_f1 = k_grid[0], -1.0
             for k in k_grid:
                 pred = (syn_mad >= k).astype(np.int64)
@@ -409,6 +423,7 @@ def run_section7_auxiliary(
     safe_group("mad_norm", _group_mad_norm)
 
     def _group_event_prf1() -> None:
+        """Событийные precision/recall/F1 при базовом tau."""
         for method_tag, dat in base_by_method.items():
             test_se, tau, base_m = dat["test_se"], dat["tau"], dat["base_m"]
             ev = event_precision_recall_f1(test_y, test_se, tau)
@@ -418,6 +433,7 @@ def run_section7_auxiliary(
     safe_group("event_prf1", _group_event_prf1)
 
     def _group_adj_random() -> None:
+        """Сравнение adj_best_f1 с медианой по случайным score."""
         for method_tag, dat in base_by_method.items():
             adj_rand = adj_best_f1_random_median(test_y, n_rand, seed)
             extended["adj_random"].append(
@@ -434,6 +450,7 @@ def run_section7_auxiliary(
     safe_group("adj_random", _group_adj_random)
 
     def _group_vus() -> None:
+        """Метрики VUS-ROC и VUS-PR на test score."""
         for method_tag, dat in base_by_method.items():
             test_se = dat["test_se"]
             v_roc = vus_roc(test_y, test_se)
@@ -453,8 +470,10 @@ def run_section7_auxiliary(
     safe_group("vus", _group_vus)
 
     def _group_overlap_stride128() -> None:
+        """Перекрывающиеся окна со stride=128 и медианная реконструкция."""
         for method_tag, dat in base_by_method.items():
             model = dat["model"]
+            # Пересчёт score на val/test с мелким stride и порог val-max
             test_ov = overlap_median_recon_scores(
                 model, values, labels, test_sl, overlap_stride, device, batch_size
             )
@@ -479,8 +498,10 @@ def run_section7_auxiliary(
     pd.DataFrame(working).to_csv(Path(results_dir) / "working_point.csv", index=False)
 
     def _group_downsample_x10() -> None:
+        """Даунсэмпл ×10, ZS SE и апсэмпл score на исходную длину test."""
         nonlocal model_zs
         v_ds, lab_ds = downsample_block(values, labels, ds_factor)
+        # Срезы fit/val/test в координатах даунсэмплированного ряда
         fit_stop = splits["fit"].stop // ds_factor
         val_stop = splits["val"].stop // ds_factor
         test_start = splits["test"].start // ds_factor
@@ -521,6 +542,7 @@ def run_section7_auxiliary(
     safe_group("downsample_x10", _group_downsample_x10)
 
     def _group_discord() -> None:
+        """Discord NN на даунсэмпле: ряд 198 и панель."""
         train_raw = values[splits["fit"]]
         test_raw = values[test_sl]
         tr_ds, _ = downsample_block(train_raw, labels[splits["fit"]], discord_ds)
@@ -540,6 +562,7 @@ def run_section7_auxiliary(
                 {"series_id": 198, "period": period_d, "downsample": discord_ds},
             )
         )
+        # Те же шаги для остальных рядов панели (кроме эталона 198)
         for uid in panel_series_ids:
             if int(uid) == 198:
                 continue
@@ -587,6 +610,7 @@ def enrich_working_point_section7(
     path = Path(results_dir) / "working_point.csv"
     if not path.exists():
         return
+    # Подписи metric_role и строки выбранной рабочей точки раздела 7
     wp = pd.read_csv(path)
     if "metric_role" not in wp.columns:
         wp["metric_role"] = "auxiliary"
