@@ -18,7 +18,6 @@ if str(_ROOT) not in sys.path:
 
 def measure_baselines_seconds() -> float:
     """Замеряет wall-time полного прогона бейзлайнов на CPU."""
-    # Начало кода функции measure_baselines_seconds.
     import time
     from src.pipeline_main import run_baselines_main
 
@@ -29,17 +28,15 @@ def measure_baselines_seconds() -> float:
 
 def _measure_interleaved_seconds_cpu() -> float:
     """Замер interleaved на val 198 (small, CPU)."""
-    # Начало кода функции _measure_interleaved_seconds_cpu.
+    # Один прогон interleaved на val-окнах; масштаб ×8 для GPU в смете §7.
     import time
 
-    # Участок: логический блок (1).
     from src.moment_model import load_moment_model
     from src.moment_interleaved import interleaved_scores_part
     from src.pipeline_main import prepare_series_context
     from src.windows import WindowDataset
     from src.config import STRIDE_EVAL
 
-    # Участок: логический блок (2).
     ctx = prepare_series_context(198, main_series=True)
     model = load_moment_model("small", False, "cpu")
     ds = WindowDataset(
@@ -52,18 +49,17 @@ def _measure_interleaved_seconds_cpu() -> float:
 
 def per_point_adj_s() -> float:
     """Секунд adjbestf1 на точку теста (CPU large, momentfm)."""
-    # Проверка/шаг функции per_point_adj_s.
     return 0.65 / 78767
 
 
 def main() -> int:
-    # Участок: основная логика скрипта (1).
     """Строит CSV/JSON сметы времени полного GPU-прогона из trial и профиля."""
-    # Начало кода функции main.
+    # trial_timing.csv: load, ZS infer 198 и одна эпоха FT — масштаб GPU.
     df_trial = pd.read_csv(RESULTS_DIR / "trial_timing.csv")
     t_load = float(
         df_trial.loc[df_trial["stage"] == "load_weights", "seconds"].iloc[0]
     )
+    # Доля секунд на ZS infer 198 и число val+test окон для per-window GPU.
     stage_zs = df_trial["stage"] == "zero_shot_infer_198"
     t_inf198 = float(df_trial.loc[stage_zs, "seconds"].iloc[0])
     n_inf198 = int(df_trial.loc[stage_zs, "n_val_windows"].iloc[0]) + int(
@@ -76,7 +72,7 @@ def main() -> int:
     per_window_infer_gpu = t_inf198 / max(n_inf198, 1)
     per_window_val_recon_gpu = per_window_infer_gpu
 
-    # Участок: основная логика скрипта (2).
+    # CPU-метрики adjbestf1 и замер бейзлайнов с запасом 20 %.
     adj_per_point = per_point_adj_s()
     baselines_s = measure_baselines_seconds() * 1.2
     stats_s = 45.0
@@ -84,16 +80,17 @@ def main() -> int:
     max_epochs_panel = 10
 
     rows: list[dict] = []
+    # Живой CPU-замер interleaved и экстраполяция на GPU для extended §7.
     interleaved_cpu = _measure_interleaved_seconds_cpu()
     interleaved_gpu = interleaved_cpu * 8.0
     protocol_s = t_load + 2 * per_window_infer_gpu * 154
 
+    # Линейная оценка CPU времени adjbestf1 по числу test-точек и методов.
     def metrics_block(n_test_points: int, n_methods: int = 3) -> float:
         """Оценка CPU-времени adj_best_f1 на всех точках теста."""
-        # Проверка/шаг функции metrics_block.
         return adj_per_point * n_test_points * n_methods
 
-    # Участок: основная логика скрипта (3).
+    # Стадии протокола, кэш модели и бейзлайны в таблице сметы.
     rows.append(
         {
             "stage": "protocol_checkpoint_ab",
@@ -117,7 +114,7 @@ def main() -> int:
         }
     )
 
-    # Участок: основная логика скрипта (4).
+    # Ряд 198: zero-shot, FT (15 эпох), post-FT infer и метрики на test.
     n_val, n_test, n_fit_main = _window_counts(198, main_series=True)
     rows.append(
         {
@@ -134,6 +131,7 @@ def main() -> int:
         }
     )
     epoch_gpu = t_epoch_gpu + per_window_val_recon_gpu * n_val
+    # Стоимость эпохи FT = train-step + recon всех val-окон в конце эпохи.
     rows.append(
         {
             "stage": "moment_ft_main",
@@ -158,11 +156,12 @@ def main() -> int:
     )
 
     panel_total = 0.0
+    # Суммируем восемь рядов панели (отдельная строка panel_{uid}).
     for uid in PANEL_SERIES_IDS:
         nv, nt, nf = _window_counts(uid, main_series=False)
         from src.ucr import load_ucr_series
 
-        # Участок: основная логика скрипта (5).
+        # На панели: 2× infer, FT 10 эпох и adjbestf1 по трём методам.
         s = load_ucr_series(uid=uid)
         n_test_pts = len(s.values) - s.train_end
         series_s = (
@@ -171,6 +170,7 @@ def main() -> int:
             + metrics_block(n_test_pts, 3)
         )
         panel_total += series_s
+        # Одна строка сметы на ряд панели (nf — число fit-окон).
         rows.append(
             {
                 "stage": f"panel_{uid}",
@@ -180,7 +180,7 @@ def main() -> int:
             }
         )
 
-    # Участок: основная логика скрипта (6).
+    # Раздел 7: recon, interleaved×4, extended-метрики и статистика.
     rows.append(
         {
             "stage": "panel_total",
@@ -188,6 +188,7 @@ def main() -> int:
             "seconds_est": panel_total,
         }
     )
+    # Extended: recon, interleaved×4, вспомогательные метрики и фикс. overhead.
     section7_s = (
         4 * per_window_infer_gpu * n_test
         + 2 * interleaved_gpu * 2
@@ -227,18 +228,19 @@ def main() -> int:
         }
     )
 
-    # Участок: основная логика скрипта (7).
-    # Сумма стадий без дубля panel_total и строка TOTAL.
+    # sum(seconds_est) без panel_total; CSV и run_budget_summary.json.
     df = pd.DataFrame(rows)
     total_s = float(
         df[~df["stage"].isin(["panel_total"])]["seconds_est"].sum()
     )
+    # Строка TOTAL и запись артефактов в results/.
     df.loc[len(df)] = {
         "stage": "TOTAL",
         "operation": "sum",
         "seconds_est": total_s,
     }
     df.to_csv(RESULTS_DIR / "run_budget_estimate.csv", index=False)
+    # Поля summary совпадают с тем, что читает ноутбук и run_manifest.
     summary = {
         "estimate_seconds": total_s,
         "estimate_minutes": total_s / 60.0,
@@ -259,6 +261,7 @@ def main() -> int:
         json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
     )
     print(df.to_string(index=False))
+    # Округлённый лимит минут для STAGE_TIMEOUT и Colab run-all.
     print("RUN_BUDGET_MIN", summary["run_budget_min"])
     return 0
 

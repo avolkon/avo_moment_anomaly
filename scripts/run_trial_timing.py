@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Пробный замер времени для Colab и предложение run_config_proposed.json."""
 
+# trial_timing.csv питает run_budget_estimate и лимит RUN_BUDGET_MIN.
+# На CPU model_size=small; на GPU — large из DEFAULT_CONFIG.
 from __future__ import annotations
 
 import json
@@ -40,6 +42,7 @@ from src.windows import WindowDataset
 
 def main() -> int:
     """Снимает тайминги, экстраполирует бюджет и печатает таблицы в stdout."""
+    # Стадии: load_weights → ZS infer 198 → 1 epoch FT → shortest panel infer.
     # Фиксированный сид, устройство и размер модели для trial.
     control_randomness(42)
     cfg = dict(DEFAULT_CONFIG)
@@ -64,6 +67,7 @@ def main() -> int:
         }
     )
 
+    # Контекст основного ряда 198 (fit/val/test и тензоры значений).
     ctx198 = prepare_series_context(198, main_series=True)
     values = ctx198["values"]
     labels = ctx198["labels"]
@@ -85,7 +89,7 @@ def main() -> int:
         }
     )
 
-    # Одна эпоха finetune головы на fit+val (198).
+    # Одна эпоха finetune головы на fit+val (198); отдельный вес finetune=True.
     model_ft = load_moment_model(
         model_size=model_size, finetune=True, device=device
     )
@@ -144,6 +148,7 @@ def main() -> int:
         json.dump(meta, fh, indent=2)
 
     # Экстраполяция бюджета и запись run_config_proposed.json.
+    # Экстраполяция trial CSV → RUN_BUDGET_MIN и лимиты run_config_proposed.
     proposed = propose_run_config(df, base_config=cfg)
     proposed_path = save_proposed_config(proposed)
 

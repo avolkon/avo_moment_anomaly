@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Проверка русских docstrings и комментариев в коде и ноутбуке."""
 
+# Линтер документации: кириллица в docstring модулей/классов/функций.
+# Длинные тела (>15 строк) обязаны содержать внутренний # (кроме # @title).
 from __future__ import annotations
 
 import ast
@@ -58,10 +60,12 @@ def _count_body_source_lines(
     chunk = src.splitlines()[start - 1 : end]
     n = 0
     in_doc = False
+    # Идём по строкам тела функции, пропуская docstring и пустые строки.
     for line in chunk:
         stripped = line.strip()
         if not stripped:
             continue
+        # Однострочный docstring в теле — не считаем кодом.
         if stripped.startswith('"""') or stripped.startswith("'''"):
             if stripped.count('"""') >= 2 or stripped.count("'''") >= 2:
                 continue
@@ -81,9 +85,11 @@ def _has_inner_comment(
         return True
     start = node.body[0].lineno
     end = node.body[-1].end_lineno or node.body[-1].lineno
+    # Любой # в теле (кроме @title) с кириллицой удовлетворяет правило.
     for line in src.splitlines()[start - 1 : end]:
         s = line.strip()
         if s.startswith("#") and not s.startswith("# @title"):
+            # Запрещённые маркеры процесса не засчитываем как документацию.
             if STOP.search(s):
                 return False
             return True
@@ -103,6 +109,7 @@ def scan_python(path: Path) -> list[Violation]:
         return out
 
     rel = str(path.relative_to(ROOT))
+    # Модуль без русского однострочного/блочного docstring в корне AST.
     if not _module_doc_ok(tree):
         out.append(
             Violation(
@@ -113,6 +120,7 @@ def scan_python(path: Path) -> list[Violation]:
             )
         )
 
+    # Обход всех определений: docstring и опционально long_fn_comment.
     for node in ast.walk(tree):
         if isinstance(
             node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
@@ -126,13 +134,16 @@ def scan_python(path: Path) -> list[Violation]:
                         "нет docstring с кириллицей",
                     )
                 )
+            # Только для функций: считаем строки тела без docstring.
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 body_n = _count_body_source_lines(node, src)
+                # Длинные функции без # внутри тела — отдельный тип нарушения.
                 if body_n > 15 and not _has_inner_comment(node, src):
                     msg = f"тело {body_n} строк без внутреннего # комментария"
                     out.append(
                         Violation("long_fn_comment", rel, node.name, msg),
                     )
+    # Готово: список Violation по одному .py (или пусто для SKIP_FILES).
     return out
 
 
@@ -148,17 +159,20 @@ def scan_notebook() -> list[Violation]:
         if cell.get("cell_type") != "code":
             continue
         src = "".join(cell.get("source", []))
+        # Ячейка может содержать вложенные def/class — парсим как модуль.
         try:
             tree = ast.parse(src)
         except SyntaxError as exc:
             out.append(Violation("syntax", rel, f"cell_{idx}", str(exc)))
             continue
+        # Собираем # для проверки наличия пояснения помимо Colab @title.
         comments = [
             ln.strip()
             for ln in src.splitlines()
             if ln.strip().startswith("#")
             and not ln.strip().startswith("# @title")
         ]
+        # Каждая code-ячейка ноутбука должна иметь поясняющий комментарий.
         if not comments:
             out.append(
                 Violation(
@@ -168,6 +182,7 @@ def scan_notebook() -> list[Violation]:
                     "нет комментария кроме # @title",
                 )
             )
+        # Те же правила docstring/long_fn, что и для .py, с префиксом cell_N.
         for node in ast.walk(tree):
             if isinstance(
                 node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
@@ -193,6 +208,7 @@ def scan_notebook() -> list[Violation]:
                                 det,
                             )
                         )
+    # Все code-ячейки ноутбука обойдены.
     return out
 
 
@@ -202,10 +218,12 @@ def collect_violations() -> list[Violation]:
     for base in SCAN_DIRS:
         if not base.is_dir():
             continue
+        # Рекурсивно все .py в src, scripts, tests (скрытые имена пропускаем).
         for path in sorted(base.rglob("*.py")):
             if path.name.startswith("."):
                 continue
             all_v.extend(scan_python(path))
+    # Ноутбук проверяем после деревьев src/scripts/tests.
     all_v.extend(scan_notebook())
     return all_v
 
@@ -213,6 +231,7 @@ def collect_violations() -> list[Violation]:
 def summarize(violations: list[Violation]) -> dict[str, int]:
     """Счётчики по типам нарушений."""
     counts: dict[str, int] = {}
+    # Группировка нарушений по полю Violation.kind для сводной печати.
     for v in violations:
         counts[v.kind] = counts.get(v.kind, 0) + 1
     return counts
@@ -222,6 +241,7 @@ def main() -> int:
     """Точка входа: печать сводки и код выхода."""
     violations = collect_violations()
     counts = summarize(violations)
+    # Ненулевой код выхода, если список нарушений не пуст.
     print(f"Всего нарушений: {len(violations)}")
     for kind, n in sorted(counts.items()):
         print(f"  {kind}: {n}")

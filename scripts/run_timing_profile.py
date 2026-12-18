@@ -87,6 +87,7 @@ def profile_series(
     # Локальная обёртка метрик для grid_extended_rows.
     def eval_fn(y, s, tau, adj_best_f1_value=None):
         """Обёртка evaluate_scores с глобальной аномалией ряда."""
+        # series.anomaly и test_start замыкаются из profile_series для сетки.
         return evaluate_scores(
             y,
             s,

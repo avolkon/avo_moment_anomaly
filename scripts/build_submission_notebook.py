@@ -2,6 +2,7 @@
 # flake8: noqa: E501
 """Сборка notebooks/avo_moment_anomaly_UCR.ipynb из шаблонов ячеек."""
 
+# Генератор ноутбука: markdown/code-ячейки в Python, SETUP_CODE — первая code-ячейка.
 from __future__ import annotations
 
 import json
@@ -260,7 +261,7 @@ def build() -> dict:
         code_cell(
             "# @title Формы окон 198 (fit / val / test)\n"
             "# Число окон длины 512 при stride fit=128 и test=512.\n"
-            'show_df(window_tensor_summary_198(), "Тензоры окон, stride fit=128 test=512")'
+            'show_df(window_tensor_summary_198(), "Тензоры окон, stride 128/512")'
         )
     )
     # Ячейка ноутбука №7 в списке cells.
