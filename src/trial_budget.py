@@ -152,6 +152,7 @@ def propose_run_config(
     Возвращает:
         Полный словарь конфигурации для run_config_proposed.json.
     """
+    # Экстраполяция из trial_timing и пошаговое ужатие панели/эпох под потолок.
     cfg = dict(base_config or DEFAULT_CONFIG)
     device = str(timing_df.iloc[0].get("device", "cuda"))
     model_size = "small" if device == "cpu" else "large"
@@ -162,6 +163,8 @@ def propose_run_config(
     reductions: list[str] = []
 
     def _build(panel: list[int], ep_main: int, ep_panel: int) -> dict[str, Any]:
+        """Собирает словарь конфигурации с экстраполяцией времени для заданной панели."""
+        # extrapolate_from_trial → RUN_BUDGET_MIN и STAGE_TIMEOUT_S.
         extra = extrapolate_from_trial(
             timing_df,
             panel,
@@ -243,6 +246,7 @@ def format_proposed_for_display(proposed: dict[str, Any]) -> str:
     Возвращает:
         Многострочная строка.
     """
+    # Фиксированный список ключей для печати в ноутбуке.
     keys = [
         "PANEL_SERIES",
         "panel_series_ids",

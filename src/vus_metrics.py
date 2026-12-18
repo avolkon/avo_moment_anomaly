@@ -15,6 +15,7 @@ def _sliding_range_auc(
     curve: str,
 ) -> float:
     """Среднее AUC по скользящим окнам длины window (range-AUC)."""
+    # Окна с шагом window//4; пропуск сегментов без обоих классов.
     y = np.asarray(y_true).astype(np.int64)
     s = np.asarray(scores, dtype=np.float64)
     n = len(y)

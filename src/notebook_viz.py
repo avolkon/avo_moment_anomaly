@@ -39,6 +39,7 @@ def _anomaly_spans(ax, seg_lab: np.ndarray, t: np.ndarray, *, y_min: float, y_ma
 
 def eda_panel_summary_table() -> pd.DataFrame:
     """Сводная таблица EDA по 8 рядам панели."""
+    # По каждому uid: splits, аномалии на test, оценка периода по ACF fit.
     rows = []
     for uid in PANEL_SERIES_IDS:
         s = load_ucr_series(uid=uid)
@@ -68,6 +69,7 @@ def eda_panel_summary_table() -> pd.DataFrame:
 
 def eda_data_quality_table() -> pd.DataFrame:
     """Проверки качества данных по fit-части восьми рядов панели."""
+    # NaN/inf, плато, выбросы по z-score и IQR на fit-срезе.
     rows = []
     for uid in PANEL_SERIES_IDS:
         s = load_ucr_series(uid=uid)
@@ -111,6 +113,7 @@ def eda_data_quality_table() -> pd.DataFrame:
 
 def window_tensor_summary_198() -> pd.DataFrame:
     """Формы окон и доля единиц в input_mask для ряда 198."""
+    # fit/val/test с разным stride; средняя доля единиц в input_mask по окнам.
     s = load_ucr_series(uid=198)
     splits = make_splits(s, main_series=True)
     scaler = fit_scaler(s.values, splits["fit"])
@@ -173,6 +176,7 @@ def plot_baseline_scores_test(
     save_path: Path | None = None,
 ) -> plt.Figure:
     """Скор бейзлайна на тесте с порогом."""
+    # Двухосевой график: score с τ и заливка метки аномалии на test.
     fig, ax = plt.subplots(figsize=(12, 3))
     sl = test_slice
     x = np.arange(sl.start, sl.stop)
@@ -232,6 +236,7 @@ def plot_reconstruction_windows(
     save_path: Path | None = None,
 ) -> plt.Figure:
     """Панель окон: наблюдение, реконструкция, score SE с метками аномалии."""
+    # До четырёх окон вокруг заданных стартов: x, recon, SE и score+метка.
     ds = WindowDataset(values, labels, test_slice, stride=512)
     recon = reconstruct_part(model, ds, batch_size=16, device=device)
     test_x = values[test_slice]
@@ -291,6 +296,7 @@ def plot_reconstruction_windows_demo(
     save_path: Path | None = None,
 ) -> plt.Figure:
     """Демо-панель без GPU: реконструкция = ряд + шум, score = |x-r|."""
+    # Синтетическая реконструкция на CPU для проверки вёрстки графиков.
     test_x = values[test_slice]
     test_lab = labels[test_slice]
     rng = np.random.default_rng(42)
@@ -383,6 +389,7 @@ def plot_working_point_scores(
 
 def notebook_demo_plots_cpu() -> None:
     """Быстрая отрисовка на CPU для проверки синтаксиса (без полного GPU-прогона)."""
+    # Контекст 198 и сохранение демо-PNG в RESULTS_DIR.
     from src.pipeline_main import prepare_series_context
 
     ctx = prepare_series_context(198, main_series=True)

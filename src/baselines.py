@@ -59,6 +59,7 @@ def score_b2_isolation_forest(
     Возвращает:
         Score на всём ряде (выше — аномальнее).
     """
+    # Подокна fit-среза обучают Isolation Forest; на инференсе — max score по окнам.
     fit_vals = values[fit_slice]
     subs = []
     for start in range(0, len(fit_vals) - sub_len + 1, stride):
@@ -128,6 +129,7 @@ def bb_selection_val_rows(
     seed: int = SEED,
 ) -> tuple[str, list[dict]]:
     """Считает AUC-PR на val с синтетической аномалией для B0–B2."""
+    # Вставка на val и перебор B0–B2: лучший метод по AUC-PR на синтетике.
     val_x = values[val_slice].copy()
     val_y = np.zeros(len(val_x), dtype=np.int64)
     val_x_syn, val_y_syn = inject_reversed_anomaly(val_x, val_y, seed=seed)

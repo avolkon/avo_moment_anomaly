@@ -14,6 +14,7 @@ def estimate_period_acf(
 
     Правило зафиксировано в run_config (acf_argmax_band).
     """
+    # Нормализация ряда и поиск lag с максимальной автокорреляцией в полосе.
     x = np.asarray(x, dtype=np.float64)
     x = x - np.mean(x)
     n = len(x)

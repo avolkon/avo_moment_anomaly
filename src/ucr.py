@@ -159,6 +159,7 @@ def make_splits(
     Возвращает:
         Словарь с ключами fit, val, test — объекты slice.
     """
+    # Для 198 — фиксированные границы; иначе val в хвосте train без меток аномалии.
     length = len(series.values)
     train_end = series.train_end
 

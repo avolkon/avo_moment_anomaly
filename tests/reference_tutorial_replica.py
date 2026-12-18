@@ -5,6 +5,8 @@
 # Источник (ячеи инференса и склейки test):
 # https://github.com/moment-timeseries-foundation-model/moment/blob/main/tutorials/anomaly_detection.ipynb
 
+"""Референсная реплика туториала MOMENT: только для тестов согласованности с .out."""
+
 from __future__ import annotations
 
 from typing import Literal, Union
@@ -45,14 +47,17 @@ class _ReferenceTutorialWindows(torch.utils.data.Dataset):
     """Окна test, stride 512 — как AnomalyDetectionDataset в туториале."""
 
     def __init__(self, values: np.ndarray, labels: np.ndarray):
+        """Сохраняет масштабированный ряд и метки для окон test."""
         self.data = values
         self.labels = labels
         self.length = len(values)
 
     def __len__(self) -> int:
+        """Число окон при stride 512, как в AnomalyDetectionDataset."""
         return self.length // SEQ_LEN + 1
 
     def __getitem__(self, index: int):
+        """Окно длины 512; хвостовое окно выравнивается по концу ряда."""
         start = SEQ_LEN * index
         end = start + SEQ_LEN
         mask = np.ones(SEQ_LEN, dtype=np.float32)
@@ -72,6 +77,7 @@ def reference_adj_best_f1_on_test(
     batch_size: int = 64,
 ) -> float:
     """Реплика tutorial notebook: infer → stitch n_unique → SE → adjbestf1."""
+    # Батчевый инференс, склейка pref+n_unique и adjbestf1 по SE.
     ds = _ReferenceTutorialWindows(test_values, test_labels)
     loader = DataLoader(ds, batch_size=batch_size, shuffle=False)
     trues, preds, labs = [], [], []

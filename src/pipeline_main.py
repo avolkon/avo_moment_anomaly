@@ -35,6 +35,7 @@ def run_baselines_main(
     Возвращает:
         DataFrame метрик.
     """
+    # Стандартизация 198, выбор BB на val, метрики B0–B2 на test в metrics_main.csv.
     if config is None:
         cfg_path = RESULTS_DIR / "run_config.json"
         if cfg_path.exists():

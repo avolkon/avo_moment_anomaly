@@ -50,6 +50,7 @@ def run_extended_section7(
     evaluate_fn: Callable,
 ) -> Tuple[List[dict], List[dict]]:
     """Сетка score×порог: выбор на val+синтетика, порог и отчёт на чистых val/test."""
+    # Для ZS и FT: варианты score, выбор пары на val_syn, полная сетка на test.
     val_sl, test_sl = splits["val"], splits["test"]
     values_syn, val_y_syn = values_with_synthetic_val(values, val_sl, seed=seed)
     test_y = labels[test_sl]

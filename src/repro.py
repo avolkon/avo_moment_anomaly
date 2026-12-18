@@ -43,6 +43,7 @@ def collect_versions() -> dict[str, Any]:
     Возвращает:
         Словарь с версиями и метаданными среды.
     """
+    # Версии pip-пакетов и сведения о CUDA при наличии torch.
     info: dict[str, Any] = {
         "python": platform.python_version(),
         "platform": platform.platform(),

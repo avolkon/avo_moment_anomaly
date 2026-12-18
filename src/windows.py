@@ -79,6 +79,7 @@ class WindowDataset(Dataset):
         Возвращает:
             x, input_mask, labels, start (глобальный индекс начала окна в ряду).
         """
+        # Дополнение нулями слева и mask=0 на pad, если сегмент короче seq_len.
         start_local = int(self.starts[idx])
         end_local = start_local + self.seq_len
         seg = self._values[start_local:end_local]
@@ -113,6 +114,7 @@ def stitch_window_predictions(windows: np.ndarray, length: int, seq_len: int = S
     Возвращает:
         Ряд длины length.
     """
+    # Префикс полными блоками seq_len и хвост n_unique из последнего окна.
     if windows.size == 0:
         return np.zeros(length, dtype=np.float64)
     flat = np.asarray(windows, dtype=np.float64).reshape(-1)

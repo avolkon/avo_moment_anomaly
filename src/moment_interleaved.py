@@ -40,6 +40,7 @@ def interleaved_scores_part(
     Возвращает:
         Массив score длины части ряда.
     """
+    # Четыре прохода с разными масками патчей; score точки берётся из «своего» прохода.
     model.eval()
     if device is None:
         device = next(model.parameters()).device.type

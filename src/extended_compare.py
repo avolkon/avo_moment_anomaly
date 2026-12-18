@@ -85,6 +85,7 @@ def grid_extended_rows(
     Возвращает:
         Список словарей-строк.
     """
+    # Полный декартов продукт score×порог; adj_best_f1 кэшируется по kind.
     rows = []
     adj_cache: dict[str, float] = {}
     for kind, rule in itertools.product(SCORE_KINDS, THRESHOLD_RULES):

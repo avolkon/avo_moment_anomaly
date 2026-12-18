@@ -29,6 +29,7 @@ def event_precision_recall_f1(
     tau: float,
 ) -> dict[str, float]:
     """Событие=аномалия; детект, если хотя бы одна точка ≥ τ; FP — сегменты pred вне y."""
+    # Связные сегменты в y и pred; recall по событиям, precision по ложным срабатываниям.
     y = np.asarray(y_true).astype(np.int64) > 0
     pred = np.asarray(scores, dtype=np.float64) >= tau
 

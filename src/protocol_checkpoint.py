@@ -87,6 +87,7 @@ def _zs_test_metrics(
     batch_size: int,
 ) -> dict:
     """Метрики ZS на test с τ по val (max)."""
+    # τ по SE на val (max), затем evaluate_scores на test с глобальной аномалией.
     val_recon = reconstruct_part(
         model,
         WindowDataset(scaled, labels, val_slice, STRIDE_EVAL),
@@ -148,6 +149,7 @@ def run_protocol_checkpoints(
     dry_run: bool = False,
 ) -> pd.DataFrame:
     """Справочная таблица protocol_checkpoint.csv; стоп при расхождении out/txt."""
+    # Строки a–d: опубликованный F1, .out с разным header, наш split по txt.
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
     if dry_run:

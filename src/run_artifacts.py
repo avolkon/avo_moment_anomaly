@@ -12,6 +12,7 @@ from src.config import PROJECT_ROOT, RESULTS_DIR
 
 
 def _utc_iso(ts: float | None = None) -> str:
+    """ISO-время UTC для полей run_start_utc / run_end_utc в сводке бюджета."""
     if ts is None:
         return datetime.now(timezone.utc).isoformat()
     return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
@@ -22,6 +23,7 @@ def clear_results_dir(
     preserve: frozenset[str] | None = None,
 ) -> None:
     """Удаляет артефакты прошлых прогонов; сохраняет run_config.json и .gitkeep."""
+    # Обход results/: файлы и подкаталоги, кроме имён из preserve.
     results_dir = results_dir or RESULTS_DIR
     preserve = preserve or frozenset(
         {
@@ -115,6 +117,7 @@ def read_budget_estimate_seconds(results_dir: Path | None = None) -> float:
 
 def ensure_run_budget_summary_estimate(results_dir: Path | None = None) -> None:
     """Записывает оценку времени из CSV в run_budget_summary.json (до факта прогона)."""
+    # estimate из run_budget_estimate.csv и запас run_budget_min с коэффициентом 1.3.
     results_dir = results_dir or RESULTS_DIR
     estimate_seconds = read_budget_estimate_seconds(results_dir)
     if estimate_seconds <= 0:
@@ -143,6 +146,7 @@ def update_run_budget_summary_actual(
     results_dir: Path | None = None,
 ) -> None:
     """Дополняет run_budget_summary.json фактическим временем прогона."""
+    # Фактические секунды и метки UTC поверх существующей оценки.
     results_dir = results_dir or RESULTS_DIR
     ensure_run_budget_summary_estimate(results_dir)
     summary_path = results_dir / "run_budget_summary.json"
