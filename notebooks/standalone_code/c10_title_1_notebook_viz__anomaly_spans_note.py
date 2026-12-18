@@ -1,4 +1,4 @@
-# @title §1 — notebook_viz__anomaly_spans_notebook_viz
+# @title §1: разметка аномалий на графике
 def _anomaly_spans(ax, seg_lab: np.ndarray, t: np.ndarray, *, y_min: float, y_max: float) -> None:
     """Закрашивает участки с меткой аномалии на оси."""
     in_anom = seg_lab.astype(bool)

@@ -1,4 +1,4 @@
-# @title §1 — notebook_viz_plot_reconstruction_windows
+# @title §1: визуализация рядов и панели AUC-PR
 def plot_reconstruction_windows(model, values: np.ndarray, labels: np.ndarray, test_slice: slice, device: str, window_starts: Sequence[int], save_path: Path | None=None) -> plt.Figure:
     """Панель окон: наблюдение, реконструкция, score SE с метками аномалии."""
     ds = WindowDataset(values, labels, test_slice, stride=512)

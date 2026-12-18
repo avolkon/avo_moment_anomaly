@@ -1,4 +1,4 @@
-# @title §2 — protocol_checkpoint_ensure_out_file_load
+# @title §2: контрольная точка MOMENT и файл .out
 def ensure_out_file() -> Path:
     """Скачивает .out туториала при отсутствии."""
     if OUT_PATH.is_file():

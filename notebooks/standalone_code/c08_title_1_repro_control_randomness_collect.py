@@ -1,4 +1,4 @@
-# @title §1 — repro_control_randomness_collect_version
+# @title §1: воспроизводимость и сводка панели
 def control_randomness(seed: int) -> None:
     """Фиксирует генераторы random, numpy и torch/cudnn.
 

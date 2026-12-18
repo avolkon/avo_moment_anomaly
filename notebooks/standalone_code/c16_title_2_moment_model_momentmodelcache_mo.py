@@ -1,4 +1,4 @@
-# @title §2 — moment_model_momentmodelcache_moment_mod
+# @title §2: кэш MOMENT-large и загрузка весов
 class MomentModelCache:
     """Две модели (ZS/FT) один раз; сброс весов через state_dict."""
 

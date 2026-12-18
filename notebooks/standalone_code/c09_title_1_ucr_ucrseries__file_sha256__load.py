@@ -1,4 +1,4 @@
-# @title §1 — ucr_ucrseries__file_sha256__load_manifes
+# @title §1: загрузка рядов UCR и разбиение fit/val/test
 @dataclass
 class UCRSeries:
     """Один ряд UCR с разметкой и метаданными из имени файла.

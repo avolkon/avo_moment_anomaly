@@ -1,4 +1,4 @@
-# @title §2 — windows_stitch_scores_fixed_windows_test
+# @title §2: сшивка оконных скоров по точкам
 def stitch_scores_fixed(per_window: List[np.ndarray], dataset: WindowDataset, length: int) -> np.ndarray:
     """Склеивает score окон; упрощённая версия для списка окон по датасету.
 

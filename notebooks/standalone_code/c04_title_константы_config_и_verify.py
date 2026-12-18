@@ -86,12 +86,6 @@ PANEL_SERIES_IDS = [198, 199, 152, 167, 195, 182, 209, 163]
 NOTEBOOK_ARTIFACTS: dict[str, object] = {}
 NB_RUN = None
 
-def show_df(df, title=""):
-    '''Печатает DataFrame целиком для отчёта в ноутбуке.'''
-    if title:
-        print(title)
-    print(df.to_string(index=False))
-
 
 def config_for_hash(c):
     '''Словарь конфига без поля config_sha256.'''

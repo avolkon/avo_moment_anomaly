@@ -1,4 +1,4 @@
-# @title data — standalone_data_cell__sha256_file_standa
+# @title Загрузка: проверка sha256 и скачивание файлов
 def _sha256_file(path: Path) -> str:
     """Считает sha256 локального файла блоками."""
     digest = hashlib.sha256()

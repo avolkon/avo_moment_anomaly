@@ -1,4 +1,4 @@
-# @title data: URLs и константы загрузки
+# @title Загрузка: URL архива UCR и файла MOMENT
 _UCR_NAME_RE = re.compile(
     r'^(\d+)_UCR_Anomaly_(.+?)_(\d+)_(\d+)_(\d+)\.txt$',
 )

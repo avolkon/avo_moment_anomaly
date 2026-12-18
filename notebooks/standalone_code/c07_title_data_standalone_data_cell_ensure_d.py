@@ -1,4 +1,4 @@
-# @title data — standalone_data_cell_ensure_dataset_file
+# @title Загрузка: таблица статуса девяти файлов
 def ensure_dataset_files(force_manual: bool=False, simulate_skip_network: bool=False) -> pd.DataFrame:
     """Загружает 8 txt и .out; кэширует проверенные файлы.
 
@@ -29,4 +29,3 @@ DATA_STATUS = ensure_dataset_files(
     force_manual=FORCE_MANUAL_DATA,
     simulate_skip_network=SKIP_NETWORK,
 )
-

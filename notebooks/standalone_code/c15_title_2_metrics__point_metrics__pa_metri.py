@@ -1,4 +1,4 @@
-# @title §2 — metrics__point_metrics__pa_metrics_evalu
+# @title §2: метрики детекции и синтетический val
 def _point_metrics(y: np.ndarray, pred: np.ndarray) -> dict[str, float]:
     """Точечные precision, recall и F1."""
     return {'precision': float(precision_score(y, pred, zero_division=0)), 'recall': float(recall_score(y, pred, zero_division=0)), 'f1': float(f1_score(y, pred, zero_division=0))}

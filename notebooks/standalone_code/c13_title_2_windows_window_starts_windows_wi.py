@@ -1,4 +1,4 @@
-# @title §2 — windows_window_starts_windows_windowdata
+# @title §2: индексы окон и датасет WindowDataset
 def window_starts(length: int, stride: int, seq_len: int=SEQ_LEN) -> np.ndarray:
     """Возвращает индексы начала окон с выравниванием последнего окна по концу.
 

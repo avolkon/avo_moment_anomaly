@@ -1,4 +1,4 @@
-# @title §2 — moment_model_finetune_head
+# @title §2: дообучение головы реконструкции (API)
 def finetune_head(model, train_ds: WindowDataset, val_ds: WindowDataset, values: np.ndarray, val_slice: slice, cfg: FTConfig, checkpoint_name: str='moment_large_head_best.pt', device: str | None=None) -> FTResult:
     """Linear probing головы реконструкции с early stopping по val-MSE.
 

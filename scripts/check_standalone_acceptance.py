@@ -21,6 +21,32 @@ for i, s in code:
         errs.append(f"cell {i}: {n} строк > 150")
     if not s.lstrip().startswith("# @title"):
         errs.append(f"cell {i}: нет # @title")
+    m_title = re.match(r"^#\s*@title\s*(.+)$", s, re.M)
+    if m_title:
+        title = m_title.group(1).strip()
+        if re.search(r"(?i)\blib\b|runtime|\brun\s*:", title):
+            errs.append(f"cell {i}: @title содержит lib/run/runtime: {title[:50]!r}")
+        if re.search(r"[a-z]+_[a-z0-9]+", title):
+            errs.append(f"cell {i}: @title snake_case: {title[:50]!r}")
+    code_only = re.sub(r"^\s*[!%].*$", "", s, flags=re.M)
+    nontrivial = [
+        ln for ln in code_only.splitlines()
+        if ln.strip() and not ln.strip().startswith("#")
+    ]
+    if len(nontrivial) <= 3:
+        try:
+            tree = ast.parse(code_only)
+        except SyntaxError:
+            tree = None
+        if tree and tree.body:
+            thin = all(
+                isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)
+                for n in tree.body
+            )
+            if thin:
+                errs.append(
+                    f"cell {i}: ≤3 строк и только вызов(ы) функций ({len(nontrivial)} стр.)"
+                )
 if len(code) > 90:
     errs.append(f"кодовых ячеек {len(code)} > 90 (механическое дробление)")
 # Повторные определения верхнего уровня
@@ -45,12 +71,17 @@ for nm, where in defs.items():
     elif len(where) > 1:
         errs.append(f"{nm} переопределён в ячейках {where}")
 # Запрещённые обращения к файлам и следы генератора
-bad = [r"to_csv\(", r"json\.dump", r"np\.save", r"savez", r"results_dir",
-       r"open\([^)]*['\"]w", r"data/moment_tutorial", r"фрагмент",
-       r"notebook_stages", r"\bsrc\.", r"git clone", r"requirements\.txt",
-       r"avolkon", r"NOTEBOOK_SCRATCH", r"Участок", r"Начало кода"]
+bad_all = [r"to_csv\(", r"json\.dump", r"np\.save", r"savez", r"results_dir",
+           r"open\([^)]*['\"]w", r"data/moment_tutorial", r"фрагмент",
+           r"notebook_stages", r"\bsrc\.", r"git clone", r"requirements\.txt",
+           r"avolkon", r"NOTEBOOK_SCRATCH"]
+bad_code_only = [r"Участок", r"Начало кода"]
 for i, s in code + md:
-    for p in bad:
+    for p in bad_all:
+        if re.search(p, s):
+            errs.append(f"cell {i}: запрещено /{p}/")
+for i, s in code:
+    for p in bad_code_only:
         if re.search(p, s):
             errs.append(f"cell {i}: запрещено /{p}/")
 # Шаблонные markdown

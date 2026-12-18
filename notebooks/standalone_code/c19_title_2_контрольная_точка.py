@@ -1,4 +1,4 @@
-# @title §2: контрольная точка
+# @title §2: запуск таблицы контрольной точки
 control_randomness(CONFIG['seed'])
 df_proto = run_protocol_checkpoints(
     "large", DEVICE, 32, int(CONFIG["seed"]), dry_run=DRY_RUN,
