@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Проверка русских docstrings и комментариев в src, scripts, tests и ноутбуке."""
+"""Проверка русских docstrings и комментариев в коде и ноутбуке."""
 
 from __future__ import annotations
 
@@ -47,24 +47,15 @@ def _module_doc_ok(tree: ast.Module) -> bool:
     return bool(doc and CYR.search(doc))
 
 
-def _body_lines(node: ast.AST) -> list[str]:
-    if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        return []
-    lines: list[str] = []
-    for stmt in node.body:
-        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant):
-            if isinstance(stmt.value.value, str):
-                continue
-        lines.append(ast.get_source_segment("", stmt) or "")
-    return lines
-
-
-def _count_body_source_lines(node: ast.FunctionDef | ast.AsyncFunctionDef, src: str) -> int:
+def _count_body_source_lines(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    src: str,
+) -> int:
     if not node.body:
         return 0
     start = node.body[0].lineno
     end = node.body[-1].end_lineno or node.body[-1].lineno
-    chunk = src.splitlines()[start - 1 : end]
+    chunk = src.splitlines()[start - 1:end]
     n = 0
     in_doc = False
     for line in chunk:
@@ -82,12 +73,15 @@ def _count_body_source_lines(node: ast.FunctionDef | ast.AsyncFunctionDef, src: 
     return n
 
 
-def _has_inner_comment(node: ast.FunctionDef | ast.AsyncFunctionDef, src: str) -> bool:
+def _has_inner_comment(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    src: str,
+) -> bool:
     if not node.body:
         return True
     start = node.body[0].lineno
     end = node.body[-1].end_lineno or node.body[-1].lineno
-    for line in src.splitlines()[start - 1 : end]:
+    for line in src.splitlines()[start - 1:end]:
         s = line.strip()
         if s.startswith("#") and not s.startswith("# @title"):
             if STOP.search(s):
@@ -110,10 +104,19 @@ def scan_python(path: Path) -> list[Violation]:
 
     rel = str(path.relative_to(ROOT))
     if not _module_doc_ok(tree):
-        out.append(Violation("module_doc", rel, "<module>", "нет русского модульного docstring"))
+        out.append(
+            Violation(
+                "module_doc",
+                rel,
+                "<module>",
+                "нет русского модульного docstring",
+            )
+        )
 
     for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        if isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+        ):
             if not _has_cyrillic_doc(node):
                 out.append(
                     Violation(
@@ -126,13 +129,9 @@ def scan_python(path: Path) -> list[Violation]:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 body_n = _count_body_source_lines(node, src)
                 if body_n > 15 and not _has_inner_comment(node, src):
+                    msg = f"тело {body_n} строк без внутреннего # комментария"
                     out.append(
-                        Violation(
-                            "long_fn_comment",
-                            rel,
-                            node.name,
-                            f"тело {body_n} строк без внутреннего # комментария",
-                        )
+                        Violation("long_fn_comment", rel, node.name, msg),
                     )
     return out
 
@@ -157,7 +156,8 @@ def scan_notebook() -> list[Violation]:
         comments = [
             ln.strip()
             for ln in src.splitlines()
-            if ln.strip().startswith("#") and not ln.strip().startswith("# @title")
+            if ln.strip().startswith("#")
+            and not ln.strip().startswith("# @title")
         ]
         if not comments:
             out.append(
@@ -169,7 +169,9 @@ def scan_notebook() -> list[Violation]:
                 )
             )
         for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if isinstance(
+                node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+            ):
                 if not _has_cyrillic_doc(node):
                     out.append(
                         Violation(
@@ -182,12 +184,13 @@ def scan_notebook() -> list[Violation]:
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     body_n = _count_body_source_lines(node, src)
                     if body_n > 15 and not _has_inner_comment(node, src):
+                        det = f"тело {body_n} строк без # комментария"
                         out.append(
                             Violation(
                                 "long_fn_comment",
                                 rel,
                                 f"cell_{idx}:{node.name}",
-                                f"тело {body_n} строк без # комментария",
+                                det,
                             )
                         )
     return out

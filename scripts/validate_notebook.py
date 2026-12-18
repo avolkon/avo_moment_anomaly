@@ -73,7 +73,9 @@ def main() -> int:
         src = "".join(cell["source"])
         tree = ast.parse(src)
         for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if isinstance(
+                node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+            ):
                 if ast.get_docstring(node) is None:
                     print(f"FAIL: нет русского docstring у {node.name}")
                     return 1
@@ -82,7 +84,21 @@ def main() -> int:
     from src.notebook_viz import notebook_demo_plots_cpu
 
     notebook_demo_plots_cpu()
-    print("OK: notebook validate, cells:", len(nb["cells"]), "code:", len(code_cells))
+
+    import subprocess
+
+    check_docs = ROOT / "scripts" / "check_docs.py"
+    rc = subprocess.run(
+        [sys.executable, str(check_docs)],
+        cwd=ROOT,
+        check=False,
+    )
+    if rc.returncode != 0:
+        print("FAIL: check_docs.py")
+        return rc.returncode
+
+    n_cells = len(nb["cells"])
+    print("OK: notebook validate, cells:", n_cells, "code:", len(code_cells))
     return 0
 
 
