@@ -157,6 +157,8 @@ def main() -> int:
     df.loc[len(df)] = {"stage": "TOTAL", "operation": "sum", "seconds_est": total_s}
     df.to_csv(RESULTS_DIR / "run_budget_estimate.csv", index=False)
     summary = {
+        "estimate_seconds": total_s,
+        "estimate_minutes": total_s / 60.0,
         "total_seconds": total_s,
         "total_minutes": total_s / 60.0,
         "run_budget_min": _round_budget_minutes((total_s / 60.0) * 1.3),

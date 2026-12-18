@@ -22,6 +22,8 @@ from src.baselines import (
 from src.config import PROJECT_ROOT, RESULTS_DIR, STRIDE_EVAL, STRIDE_FIT, verify_config_sha256
 from src.run_artifacts import (
     clear_results_dir,
+    ensure_run_budget_summary_estimate,
+    read_budget_estimate_seconds,
     update_run_budget_summary_actual,
     write_run_manifest,
 )
@@ -132,8 +134,11 @@ def run_full_pipeline(
     out_dir.mkdir(parents=True, exist_ok=True)
     if not dry_run:
         clear_results_dir(RESULTS_DIR)
+        ensure_run_budget_summary_estimate(RESULTS_DIR)
         script = PROJECT_ROOT / "scripts" / "run_unit_tests.py"
         subprocess.run([sys.executable, str(script)], cwd=PROJECT_ROOT, check=True)
+    else:
+        ensure_run_budget_summary_estimate(artifact_dir)
 
     control_randomness(config["seed"])
     sha = verify_config_sha256(config)
@@ -321,8 +326,8 @@ def run_full_pipeline(
     loo_out = pd.concat([loo_df, pd.DataFrame(median_rows)], ignore_index=True)
     loo_out.to_csv(artifact_dir / "sensitivity_loo.csv", index=False)
 
+    test_sl = splits["test"]
     if not dry_run:
-        test_sl = splits["test"]
         from src.baselines import compute_baseline_scores
         from src.scores import score_from_recon
 
@@ -332,6 +337,22 @@ def run_full_pipeline(
         bb_scores = compute_baseline_scores(bb, values, splits["fit"])[test_sl]
         zs_scores = score_from_recon(values[test_sl], test_recon_zs, "se")
         ft_scores = score_from_recon(values[test_sl], test_recon_ft, "se")
+        val_sl = splits["val"]
+        val_ds = WindowDataset(values, labels, val_sl, STRIDE_EVAL)
+        val_recon_zs = reconstruct_part(model_zs, val_ds, batch_inf, device=device)
+        val_recon_ft = reconstruct_part(model_ft, val_ds, batch_inf, device=device)
+        zs_val_scores = score_from_recon(values[val_sl], val_recon_zs, "se")
+        ft_val_scores = score_from_recon(values[val_sl], val_recon_ft, "se")
+        tau_zs = threshold_from_val(zs_val_scores, "max")
+        tau_ft = threshold_from_val(ft_val_scores, "max")
+        np.savez_compressed(
+            artifact_dir / "moment_test_scores_198.npz",
+            zs_se=zs_scores.astype(np.float32),
+            ft_se=ft_scores.astype(np.float32),
+            tau_zs=np.float64(tau_zs),
+            tau_ft=np.float64(tau_ft),
+            test_start=np.int64(test_sl.start or 0),
+        )
         sig_rows.extend(
             series_198_auxiliary_rows(
                 values,
@@ -344,6 +365,17 @@ def run_full_pipeline(
                 test_recon_ft,
                 tds,
             )
+        )
+    elif dry_run:
+        n_test = test_sl.stop - (test_sl.start or 0)
+        rng = np.random.default_rng(42)
+        np.savez_compressed(
+            artifact_dir / "moment_test_scores_198.npz",
+            zs_se=rng.random(n_test).astype(np.float32),
+            ft_se=rng.random(n_test).astype(np.float32),
+            tau_zs=np.float64(0.5),
+            tau_ft=np.float64(0.5),
+            test_start=np.int64(test_sl.start or 0),
         )
 
     df_sig = pd.DataFrame(sig_rows)
@@ -434,10 +466,7 @@ def run_full_pipeline(
     df_timing["run_end_utc"] = run_end_utc
     df_timing.to_csv(artifact_dir / "full_run_timing.csv", index=False)
 
-    estimate_seconds = None
-    budget_path = RESULTS_DIR / "run_budget_summary.json"
-    if budget_path.exists():
-        estimate_seconds = float(json.loads(budget_path.read_text()).get("total_seconds", 0))
+    estimate_seconds = read_budget_estimate_seconds(RESULTS_DIR)
     update_run_budget_summary_actual(
         actual_total,
         run_start_utc,

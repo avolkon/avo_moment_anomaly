@@ -26,7 +26,10 @@ def estimate_period_acf(
     best_lag = min_lag
     best_acf = -1.0
     for lag in range(min_lag, max_lag + 1):
-        acf = np.dot(x[:-lag], x[lag:]) / (var * (n - lag))
+        denom = var * (n - lag)
+        if denom <= 0.0:
+            continue
+        acf = np.dot(x[:-lag], x[lag:]) / denom
         if acf > best_acf:
             best_acf = acf
             best_lag = lag

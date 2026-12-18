@@ -21,6 +21,7 @@ data/*.zip
 results/*
 !results/.gitkeep
 !results/run_config.json
+!results/run_budget_estimate.csv
 results/dry_run/
 
 # Системное

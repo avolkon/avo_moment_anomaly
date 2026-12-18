@@ -33,7 +33,9 @@ try:
 except ImportError:
     IN_COLAB = False
 REPO = "avolkon/avo_moment_anomaly"
-BRANCH = "''' + BRANCH + r'''"
+BRANCH = (
+    "''' + BRANCH + r'''"
+)
 ROOT = Path.cwd()
 
 if IN_COLAB:
@@ -52,21 +54,34 @@ if IN_COLAB:
         subprocess.check_call(["git", "fetch", "origin", BRANCH], cwd=ROOT)
         subprocess.check_call(["git", "checkout", BRANCH], cwd=ROOT)
         subprocess.check_call(["git", "pull", "origin", BRANCH], cwd=ROOT)
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements.txt"])
+    subprocess.check_call(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "-q",
+            "-r",
+            "requirements.txt",
+        ],
+    )
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.config import RESULTS_DIR, verify_config_sha256
 from src.notebook_viz import (
+    eda_data_quality_table,
     eda_panel_summary_table,
     notebook_demo_plots_cpu,
     plot_baseline_scores_test,
     plot_ft_history,
+    plot_moment_scores_test,
     plot_panel_aucpr_bars,
     plot_reconstruction_windows,
     plot_series_198_splits,
     plot_working_point_scores,
+    window_tensor_summary_198,
 )
 from src.pipeline_full import load_run_config, run_full_pipeline
 from src.pipeline_main import prepare_series_context
@@ -140,6 +155,11 @@ def build() -> dict:
         "show_df(eda_df, \"Сводка рядов UCR\")"
     ))
     cells.append(code_cell(
+        "# @title Проверки качества данных (fit)\n"
+        "dq_df = eda_data_quality_table()\n"
+        "show_df(dq_df, \"Качество данных по fit, 8 рядов\")"
+    ))
+    cells.append(code_cell(
         "# @title Визуализация ряда 198\n"
         "ctx = prepare_series_context(198, main_series=True)\n"
         "plot_series_198_splits(ctx['values'], ctx['labels'], ctx['series'].anomaly)\n"
@@ -148,10 +168,15 @@ def build() -> dict:
     cells.append(md_cell(
         "### Выводы по разделу 1\n\n"
         "Мы рассматриваем восемь рядов из манифеста UCR (198, 199, 152, 167, 195, 182, 209, 163): "
-        "длины от десятков тысяч до сотен тысяч точек, доля меток аномалии на тесте обычно "
-        "около 1 % и ниже, на 198 это 827 точек из 78 767 на тесте. Оценённые периоды "
-        "автокорреляции на fit различаются по доменам (на 198 около 240), поэтому мы не "
-        "переносим один темпоральный масштаб на все ряды панели без оговорки.\n\n"
+        "длины от 29 931 до 129 489 точек. Колонка `anomaly_frac_pct` в сводке считается по всей "
+        "длине ряда: на 198 это 827 из 128 767 (0,642 %), тогда как на тесте 827 из 78 767 "
+        "(1,050 %); на панели доля меток на тесте обычно около 1 % и ниже. Период ACF на fit "
+        "различается по доменам (на 198 около 240), поэтому мы не переносим один темпоральный "
+        "масштаб на все ряды без оговорки.\n\n"
+        "По fit мы не видим NaN и inf ни на одном ряду; доля соседних одинаковых значений "
+        "от 2,6 % (152) до 20 % (195), доля точек с |z|>5 на fit от 0 до 1,1 %, по IQR×3 "
+        "на 163 до 6,7 % — скейлер и окна дальше не опираются на явно битые хвосты. "
+        "Min/max и std в таблице качества отражают масштаб домена до стандартизации.\n\n"
         "Для основного ряда 198 мы жёстко фиксируем хронологическое разбиение без утечек: "
         "fit 0–40 000, val 40 000–50 000, test с 50 000 до конца; `StandardScaler` обучается "
         "только на fit. На панели val — последние 20 % train-префикса, fit — первые 80 %, "
@@ -178,9 +203,20 @@ def build() -> dict:
         ")\n"
         "show_df(df_proto, \"protocol_checkpoint.csv\")"
     ))
+    cells.append(code_cell(
+        "# @title Формы окон 198 (fit / val / test)\n"
+        "show_df(window_tensor_summary_198(), \"Тензоры окон, stride fit=128 test=512\")"
+    ))
+    cells.append(md_cell(
+        "Мы нарезаем окна длины 512 без перекрытия на val и test (stride 512), на fit — "
+        "stride 128 ради обучения головы; паддинг хвоста даёт `input_mask` с долей единиц 1,0 "
+        "на всех трёх частях 198 (310 / 20 / 154 окон). Ряд стандартизуем `StandardScaler` только "
+        "по fit; в MOMENT подаём тензоры `[n, 1, 512]` и маску длины 512, как в RevIN-совместимой "
+        "схеме реконструкции, без даунсэмплинга полного ряда."
+    ))
     cells.append(md_cell(
         "### Выводы по разделу 2\n\n"
-        "Справочная таблица контрольной точки содержит четыре строки прогона #10: "
+        "Справочная таблица контрольной точки содержит четыре строки этого прогона: "
         "опубликованный ориентир adjusted best F1 = 0,968910; наш pipeline на `.out` с "
         "`header=0` (как в загрузчике momentfm) — 0,968910 при AUC-PR 0,01373 и AUC-ROC "
         "0,52165; на `.out` с `header=None` — 0,921870 (AUC-PR 0,01394, AUC-ROC 0,52439); "
@@ -297,6 +333,21 @@ def build() -> dict:
         "main = pd.read_csv(RESULTS_DIR / \"metrics_main.csv\")\n"
         "show_df(main[main[\"method\"].str.contains(\"MOMENT\")])"
     ))
+    cells.append(code_cell(
+        "# @title Скор FT (SE) на тесте ряда 198\n"
+        "ctx = prepare_series_context(198, main_series=True)\n"
+        "npz = np.load(RESULTS_DIR / \"moment_test_scores_198.npz\")\n"
+        "plot_moment_scores_test(\n"
+        "    ctx[\"values\"],\n"
+        "    npz[\"ft_se\"],\n"
+        "    ctx[\"splits\"][\"test\"],\n"
+        "    ctx[\"labels\"],\n"
+        "    ctx[\"series\"].anomaly,\n"
+        "    float(npz[\"tau_ft\"]),\n"
+        "    \"Fine-tuned MOMENT-large: SE на тесте\",\n"
+        ")\n"
+        "plt.show()"
+    ))
     cells.append(md_cell(
         "### Выводы по разделу 5\n\n"
         "Linear probing головы реконструкции на 198 (15 эпох) снижает train_loss с 0,1935 "
@@ -305,7 +356,8 @@ def build() -> dict:
         "На тесте 198 fine-tuned модель улучшает ZS по AUC-PR: 0,021134 против 0,013938, "
         "и по AUC-ROC: 0,5736 против 0,5241; adjusted best F1 FT = 0,982764. Выигрыш по "
         "порогонезависимым метрикам согласуется с лучшей реконструкцией нормальных "
-        "фрагментов, хотя на графиках score всё ещё видны ложные пики вне аномалии.\n\n"
+        "фрагментов; на графике SE fine-tuned на тесте мы видим порог τ с val-max и закрашенную "
+        "метку аномалии — ложные пики score вне размеченного сегмента остаются заметными.\n\n"
         "Мы оставляем FT в панели с тем же протоколом (10 эпох на каждом ряду панели) и "
         "переносим сравнение ZS vs FT на восемь независимых рядов в следующем разделе."
     ))
@@ -390,6 +442,17 @@ def build() -> dict:
         "# @title Время прогона и config_sha256\n"
         "with open(RESULTS_DIR / \"run_budget_summary.json\", encoding=\"utf-8\") as fh:\n"
         "    budget = json.load(fh)\n"
+        "est_s = budget.get(\"estimate_seconds\", budget.get(\"total_seconds\", 0.0))\n"
+        "print(\n"
+        "    f\"Оценка: {budget.get('estimate_minutes', est_s / 60):.2f} мин \"\n"
+        "    f\"({float(est_s):.2f} с)\"\n"
+        ")\n"
+        "print(f\"Лимит RUN_BUDGET_MIN: {budget.get('run_budget_min')} мин\")\n"
+        "if \"actual_seconds\" in budget:\n"
+        "    print(\n"
+        "        f\"Факт: {budget['actual_minutes']:.2f} мин \"\n"
+        "        f\"({budget['actual_seconds']:.2f} с)\"\n"
+        "    )\n"
         "print(json.dumps(budget, indent=2, ensure_ascii=False))\n"
         "with open(RESULTS_DIR / \"run_manifest.json\", encoding=\"utf-8\") as fh:\n"
         "    manifest = json.load(fh)\n"
@@ -412,8 +475,9 @@ def build() -> dict:
         "Для собственной модели на промышленных рядах мы рекомендуем: фиксировать протокол "
         "split до прогона, отчитывать панель рядов с поправкой на множественные сравнения, "
         "подбирать score и порог только на validation (при необходимости с синтетической "
-        "вставкой) и резервировать полный GPU-бюджет: прогон #10 на T4 занял около 83,7 мин "
-        "(5020 с) при оценке 112 мин и лимите 150 мин."
+        "вставкой) и резервировать полный GPU-бюджет: фактическое время прогона и оценка "
+        "напечатаны в ячейке выше; в нашем прогоне на T4 оно составило около 105,1 мин "
+        "(6303,5 с) при оценке около 111,8 мин и лимите 150 мин."
     ))
 
     return {

@@ -95,6 +95,46 @@ def write_run_manifest(
     return path
 
 
+def read_budget_estimate_seconds(results_dir: Path | None = None) -> float:
+    """Секунды полного прогона из run_budget_estimate.csv (строка TOTAL)."""
+    results_dir = results_dir or RESULTS_DIR
+    import csv
+
+    est_path = results_dir / "run_budget_estimate.csv"
+    if not est_path.is_file():
+        return 0.0
+    with open(est_path, encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    for row in reversed(rows):
+        if row.get("stage") == "TOTAL":
+            return float(row["seconds_est"])
+    if rows:
+        return float(rows[-1].get("seconds_est", 0))
+    return 0.0
+
+
+def ensure_run_budget_summary_estimate(results_dir: Path | None = None) -> None:
+    """Записывает оценку времени из CSV в run_budget_summary.json (до факта прогона)."""
+    results_dir = results_dir or RESULTS_DIR
+    estimate_seconds = read_budget_estimate_seconds(results_dir)
+    if estimate_seconds <= 0:
+        return
+    estimate_minutes = estimate_seconds / 60.0
+    import math
+
+    run_budget_min = int(math.ceil(estimate_minutes * 1.3 / 5.0) * 5)
+    summary_path = results_dir / "run_budget_summary.json"
+    summary: dict[str, Any] = {}
+    if summary_path.exists():
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    summary["estimate_seconds"] = estimate_seconds
+    summary["estimate_minutes"] = estimate_minutes
+    summary["run_budget_min"] = summary.get("run_budget_min", run_budget_min)
+    summary["total_seconds"] = estimate_seconds
+    summary["total_minutes"] = estimate_minutes
+    summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
 def update_run_budget_summary_actual(
     actual_seconds: float,
     run_start_utc: str,
@@ -104,23 +144,23 @@ def update_run_budget_summary_actual(
 ) -> None:
     """Дополняет run_budget_summary.json фактическим временем прогона."""
     results_dir = results_dir or RESULTS_DIR
+    ensure_run_budget_summary_estimate(results_dir)
     summary_path = results_dir / "run_budget_summary.json"
-    if summary_path.exists():
-        summary = json.loads(summary_path.read_text(encoding="utf-8"))
-    else:
-        summary = {}
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
     summary["actual_seconds"] = actual_seconds
     summary["actual_minutes"] = actual_seconds / 60.0
     summary["run_start_utc"] = run_start_utc
     summary["run_end_utc"] = run_end_utc
-    if estimate_seconds is not None:
-        summary["estimate_seconds"] = float(estimate_seconds)
-        summary["total_seconds"] = float(estimate_seconds)
-        summary["total_minutes"] = float(estimate_seconds) / 60.0
-    if "run_budget_min" not in summary and summary.get("total_seconds"):
+    est = estimate_seconds if estimate_seconds is not None else read_budget_estimate_seconds(results_dir)
+    if est > 0:
+        summary["estimate_seconds"] = float(est)
+        summary["estimate_minutes"] = float(est) / 60.0
+        summary["total_seconds"] = float(est)
+        summary["total_minutes"] = float(est) / 60.0
+    if "run_budget_min" not in summary:
         import math
 
         summary["run_budget_min"] = int(
-            math.ceil((summary["total_seconds"] / 60.0) * 1.3 / 5.0) * 5
+            math.ceil((summary.get("estimate_minutes", 0) or 0) * 1.3 / 5.0) * 5
         )
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")

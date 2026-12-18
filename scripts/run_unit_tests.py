@@ -33,6 +33,7 @@ TEST_CASES = [
     "test_protocol_checkpoint_b_equivalence_dev",
     "test_grid_adj_best_f1_cached_parity",
     "test_metrics_self_check",
+    "test_series_period_zero_variance",
 ]
 
 
@@ -236,6 +237,16 @@ def test_metrics_self_check() -> None:
     checks = metrics_self_check()
     failed = [k for k, v in checks.items() if not v]
     assert not failed, f"Провалены проверки: {failed}"
+
+
+def test_series_period_zero_variance() -> None:
+    """estimate_period_acf не делит на ноль при нулевой дисперсии и коротких лагах."""
+    from src.series_period import estimate_period_acf
+
+    assert estimate_period_acf(np.zeros(100)) == 10
+    assert estimate_period_acf(np.ones(50)) == 10
+    x = np.random.default_rng(0).normal(size=200)
+    assert 10 <= estimate_period_acf(x, 10, 80) <= 80
 
 
 def main() -> int:

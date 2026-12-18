@@ -9,12 +9,32 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from src.config import MAIN_FIT_END, MAIN_VAL_END, PANEL_SERIES_IDS, RESULTS_DIR
+from src.config import (
+    MAIN_FIT_END,
+    MAIN_VAL_END,
+    PANEL_SERIES_IDS,
+    RESULTS_DIR,
+    STRIDE_EVAL,
+    STRIDE_FIT,
+)
 from src.moment_model import load_moment_model, reconstruct_part
+from src.preprocess import fit_scaler, transform_series
 from src.scores import score_from_recon
 from src.series_period import estimate_period_acf
 from src.ucr import load_ucr_series, make_splits
 from src.windows import WindowDataset
+
+
+def _anomaly_spans(ax, seg_lab: np.ndarray, t: np.ndarray, *, y_min: float, y_max: float) -> None:
+    """Закрашивает участки с меткой аномалии на оси."""
+    in_anom = seg_lab.astype(bool)
+    if not in_anom.any():
+        return
+    changes = np.diff(in_anom.astype(np.int8), prepend=0)
+    starts = np.where(changes == 1)[0]
+    ends = np.where(np.diff(in_anom.astype(np.int8), append=0) == -1)[0]
+    for s_i, e_i in zip(starts, ends):
+        ax.axvspan(t[s_i], t[min(e_i, len(t) - 1)], color="red", alpha=0.18)
 
 
 def eda_panel_summary_table() -> pd.DataFrame:
@@ -25,6 +45,9 @@ def eda_panel_summary_table() -> pd.DataFrame:
         main = uid == 198
         splits = make_splits(s, main_series=main)
         fit_len = splits["fit"].stop - (splits["fit"].start or 0)
+        test_sl = splits["test"]
+        test_len = test_sl.stop - (test_sl.start or 0)
+        test_anom = int(s.labels[test_sl].sum())
         period = estimate_period_acf(s.values[splits["fit"]], 10, 5000)
         rows.append(
             {
@@ -33,9 +56,85 @@ def eda_panel_summary_table() -> pd.DataFrame:
                 "train_end": s.train_end,
                 "anomaly_points": int(s.labels.sum()),
                 "anomaly_frac_pct": 100.0 * s.labels.sum() / len(s.labels),
+                "test_anomaly_points": test_anom,
+                "test_anomaly_frac_pct": 100.0 * test_anom / max(test_len, 1),
                 "fit_points": fit_len,
                 "acf_period_est": period,
                 "sha256_ok": True,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def eda_data_quality_table() -> pd.DataFrame:
+    """Проверки качества данных по fit-части восьми рядов панели."""
+    rows = []
+    for uid in PANEL_SERIES_IDS:
+        s = load_ucr_series(uid=uid)
+        main = uid == 198
+        splits = make_splits(s, main_series=main)
+        x = s.values[splits["fit"]].astype(np.float64)
+        n = len(x)
+        nan_n = int(np.isnan(x).sum())
+        inf_n = int(np.isinf(x).sum())
+        dup_run = int(np.sum(np.diff(x) == 0))
+        const_frac = float(dup_run / max(n - 1, 1))
+        mu, sigma = float(np.mean(x)), float(np.std(x))
+        if sigma < 1e-12:
+            z_out = 0.0
+        else:
+            z_out = float(np.mean(np.abs((x - mu) / sigma) > 5.0))
+        q1, q3 = np.percentile(x, [25, 75])
+        iqr = q3 - q1
+        if iqr < 1e-12:
+            iqr_out = 0.0
+        else:
+            low, high = q1 - 3 * iqr, q3 + 3 * iqr
+            iqr_out = float(np.mean((x < low) | (x > high)))
+        rows.append(
+            {
+                "series_id": uid,
+                "fit_n": n,
+                "nan_n": nan_n,
+                "inf_n": inf_n,
+                "const_adjacent_frac": const_frac,
+                "outlier_frac_z5": z_out,
+                "outlier_frac_iqr3": iqr_out,
+                "mean": mu,
+                "std": sigma,
+                "min": float(np.min(x)),
+                "max": float(np.max(x)),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def window_tensor_summary_198() -> pd.DataFrame:
+    """Формы окон и доля единиц в input_mask для ряда 198."""
+    s = load_ucr_series(uid=198)
+    splits = make_splits(s, main_series=True)
+    scaler = fit_scaler(s.values, splits["fit"])
+    values = transform_series(s.values, scaler)
+    rows = []
+    for part_name, sl, stride in (
+        ("fit", splits["fit"], STRIDE_FIT),
+        ("val", splits["val"], STRIDE_EVAL),
+        ("test", splits["test"], STRIDE_EVAL),
+    ):
+        ds = WindowDataset(values, s.labels, sl, stride=stride)
+        n_win = len(ds)
+        mask_fracs = []
+        x_shapes = set()
+        for j in range(n_win):
+            x, mask, _, _ = ds[j]
+            x_shapes.add(tuple(x.shape))
+            mask_fracs.append(float(mask.mean()))
+        rows.append(
+            {
+                "part": part_name,
+                "n_windows": n_win,
+                "x_shape": str(x_shapes.pop() if len(x_shapes) == 1 else x_shapes),
+                "input_mask_mean_frac": float(np.mean(mask_fracs)),
             }
         )
     return pd.DataFrame(rows)
@@ -77,16 +176,50 @@ def plot_baseline_scores_test(
     fig, ax = plt.subplots(figsize=(12, 3))
     sl = test_slice
     x = np.arange(sl.start, sl.stop)
-    ax.plot(x, scores, lw=0.6, color="purple")
-    ax.axhline(tau, color="gray", ls=":", label=f"τ={tau:.4f}")
+    lab = np.zeros(len(scores), dtype=np.int64)
     a0, a1 = anomaly
-    ax.axvspan(a0, a1, color="red", alpha=0.12)
+    lab[max(0, a0 - sl.start) : min(len(lab), a1 - sl.start + 1)] = 1
+    ax.plot(x, scores, lw=0.6, color="purple", label="score")
+    ax.axhline(tau, color="gray", ls=":", label=f"τ={tau:.4f}")
+    _anomaly_spans(
+        ax, lab, np.arange(len(scores)), y_min=float(scores.min()), y_max=float(scores.max())
+    )
+    ax2 = ax.twinx()
+    ax2.fill_between(x, 0, lab, color="orange", alpha=0.2, step="mid", label="метка")
+    ax2.set_ylim(-0.05, 1.05)
+    ax2.set_yticks([0, 1])
+    lines1, labels1 = ax.get_legend_handles_labels()
+    lines2, labels2 = ax2.get_legend_handles_labels()
+    ax.legend(lines1 + lines2, labels1 + labels2, loc="upper right", fontsize=8)
     ax.set_title(title)
-    ax.legend()
     fig.tight_layout()
     if save_path:
         fig.savefig(save_path, dpi=120)
     return fig
+
+
+def plot_moment_scores_test(
+    values: np.ndarray,
+    scores: np.ndarray,
+    test_slice: slice,
+    labels: np.ndarray,
+    anomaly: tuple[int, int],
+    tau: float,
+    title: str,
+    save_path: Path | None = None,
+) -> plt.Figure:
+    """Скор MOMENT (SE) на тесте с меткой аномалии и порогом val-max."""
+    sl = test_slice
+    seg_lab = labels[sl]
+    return plot_baseline_scores_test(
+        values,
+        scores,
+        test_slice,
+        anomaly,
+        tau,
+        title,
+        save_path,
+    )
 
 
 def plot_reconstruction_windows(
@@ -98,14 +231,15 @@ def plot_reconstruction_windows(
     window_starts: Sequence[int],
     save_path: Path | None = None,
 ) -> plt.Figure:
-    """Панель окон: наблюдение, реконструкция, ошибка (SE)."""
+    """Панель окон: наблюдение, реконструкция, score SE с метками аномалии."""
     ds = WindowDataset(values, labels, test_slice, stride=512)
     recon = reconstruct_part(model, ds, batch_size=16, device=device)
     test_x = values[test_slice]
+    test_lab = labels[test_slice]
     scores = score_from_recon(test_x, recon, "se")
 
     n_panels = min(4, len(window_starts))
-    fig, axes = plt.subplots(n_panels, 3, figsize=(12, 2.5 * n_panels))
+    fig, axes = plt.subplots(n_panels, 4, figsize=(14, 2.5 * n_panels))
     if n_panels == 1:
         axes = np.array([axes])
     for i, w_start in enumerate(window_starts[:n_panels]):
@@ -114,14 +248,83 @@ def plot_reconstruction_windows(
         seg_x = test_x[local : local + 512]
         seg_r = recon[local : local + 512]
         seg_s = scores[local : local + 512]
+        seg_lab = test_lab[local : local + 512]
         t = np.arange(512)
-        axes[i, 0].plot(t, seg_x, lw=0.8)
+        ylo, yhi = float(min(seg_x.min(), seg_r.min())), float(max(seg_x.max(), seg_r.max()))
+
+        axes[i, 0].plot(t, seg_x, lw=0.8, color="steelblue")
+        _anomaly_spans(axes[i, 0], seg_lab, t, y_min=ylo, y_max=yhi)
         axes[i, 0].set_title(f"окно {w_start}: x", fontsize=9)
+
         axes[i, 1].plot(t, seg_r, lw=0.8, color="green")
+        _anomaly_spans(axes[i, 1], seg_lab, t, y_min=ylo, y_max=yhi)
         axes[i, 1].set_title("реконструкция", fontsize=9)
+
         axes[i, 2].plot(t, seg_s, lw=0.8, color="crimson")
+        _anomaly_spans(axes[i, 2], seg_lab, t, y_min=float(seg_s.min()), y_max=float(seg_s.max()))
         axes[i, 2].set_title("score SE", fontsize=9)
+
+        ax_s = axes[i, 3]
+        ax_s.plot(t, seg_s, lw=0.8, color="crimson", label="score SE")
+        _anomaly_spans(ax_s, seg_lab, t, y_min=float(seg_s.min()), y_max=float(seg_s.max()))
+        ax_l = ax_s.twinx()
+        ax_l.fill_between(t, 0, seg_lab, color="orange", alpha=0.35, step="mid", label="метка")
+        ax_l.set_ylim(-0.05, 1.05)
+        ax_l.set_yticks([0, 1])
+        lines1, lab1 = ax_s.get_legend_handles_labels()
+        lines2, lab2 = ax_l.get_legend_handles_labels()
+        ax_s.legend(lines1 + lines2, lab1 + lab2, fontsize=7, loc="upper right")
+        ax_s.set_title("score + метка", fontsize=9)
+
     fig.suptitle("Реконструкция MOMENT на тестовых окнах")
+    fig.tight_layout()
+    if save_path:
+        fig.savefig(save_path, dpi=120)
+    return fig
+
+
+def plot_reconstruction_windows_demo(
+    values: np.ndarray,
+    labels: np.ndarray,
+    test_slice: slice,
+    window_starts: Sequence[int],
+    save_path: Path | None = None,
+) -> plt.Figure:
+    """Демо-панель без GPU: реконструкция = ряд + шум, score = |x-r|."""
+    test_x = values[test_slice]
+    test_lab = labels[test_slice]
+    rng = np.random.default_rng(42)
+    recon = test_x + rng.normal(0, 0.05, size=test_x.shape)
+    scores = score_from_recon(test_x, recon, "se")
+
+    n_panels = min(4, len(window_starts))
+    fig, axes = plt.subplots(n_panels, 4, figsize=(14, 2.5 * n_panels))
+    if n_panels == 1:
+        axes = np.array([axes])
+    for i, w_start in enumerate(window_starts[:n_panels]):
+        local = max(0, min(w_start - test_slice.start, len(test_x) - 512))
+        seg_x = test_x[local : local + 512]
+        seg_r = recon[local : local + 512]
+        seg_s = scores[local : local + 512]
+        seg_lab = test_lab[local : local + 512]
+        t = np.arange(512)
+        for col, (seg, color, ttl) in enumerate(
+            (
+                (seg_x, "steelblue", "x"),
+                (seg_r, "green", "реконструкция"),
+                (seg_s, "crimson", "score SE"),
+            )
+        ):
+            axes[i, col].plot(t, seg, lw=0.8, color=color)
+            _anomaly_spans(axes[i, col], seg_lab, t, y_min=float(seg.min()), y_max=float(seg.max()))
+            axes[i, col].set_title(ttl, fontsize=9)
+        ax_s = axes[i, 3]
+        ax_s.plot(t, seg_s, lw=0.8, color="crimson")
+        _anomaly_spans(ax_s, seg_lab, t, y_min=float(seg_s.min()), y_max=float(seg_s.max()))
+        ax_l = ax_s.twinx()
+        ax_l.fill_between(t, 0, seg_lab, color="orange", alpha=0.35, step="mid")
+        ax_s.set_title("score + метка", fontsize=9)
+    fig.suptitle("Демо: панели реконструкции (CPU)")
     fig.tight_layout()
     if save_path:
         fig.savefig(save_path, dpi=120)
@@ -186,5 +389,26 @@ def notebook_demo_plots_cpu() -> None:
     plot_series_198_splits(
         ctx["values"], ctx["labels"], ctx["series"].anomaly,
         save_path=RESULTS_DIR / "_notebook_demo_series198.png",
+    )
+    a0, _ = ctx["series"].anomaly
+    starts = [a0 - 256, a0, a0 + 256, a0 + 512]
+    plot_reconstruction_windows_demo(
+        ctx["values"],
+        ctx["labels"],
+        ctx["splits"]["test"],
+        starts,
+        save_path=RESULTS_DIR / "_notebook_demo_recon_panels.png",
+    )
+    rng = np.random.default_rng(0)
+    fake_scores = rng.exponential(0.1, size=ctx["splits"]["test"].stop - ctx["splits"]["test"].start)
+    plot_moment_scores_test(
+        ctx["values"],
+        fake_scores,
+        ctx["splits"]["test"],
+        ctx["labels"],
+        ctx["series"].anomaly,
+        tau=float(np.max(fake_scores[ctx["splits"]["val"].stop - ctx["splits"]["val"].start :])),
+        title="Демо: FT score на тесте",
+        save_path=RESULTS_DIR / "_notebook_demo_ft_scores.png",
     )
     plt.close("all")
